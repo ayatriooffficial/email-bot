@@ -152,11 +152,14 @@ function cleanPrivateKey(key) {
   return cleaned.replace(/\\n/g, "\n");
 }
 
+const smtpPort = parseInt(process.env.SMTP_PORT || "587");
+const isSecure = process.env.SMTP_SECURE === "true" || smtpPort === 465;
+
 const transporter = nodemailer.createTransport({
 
   host  : process.env.SMTP_HOST || "smtp.gmail.com",
-  port  : parseInt(process.env.SMTP_PORT || "587"),
-  secure: false,
+  port  : smtpPort,
+  secure: isSecure,
 
   auth: {
     type: "login",
@@ -164,10 +167,10 @@ const transporter = nodemailer.createTransport({
     pass: process.env.GMAIL_APP_PASSWORD
   },
 
-  requireTLS: true,
+  requireTLS: !isSecure,
   tls: {
     rejectUnauthorized: true,
-    servername: "smtp.gmail.com",
+    servername: process.env.SMTP_HOST || "smtp.gmail.com",
     minVersion: "TLSv1.2"
   },
 
