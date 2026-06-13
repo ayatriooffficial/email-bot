@@ -1,13 +1,18 @@
 const fs = require("fs");
+const { isEnabled, getDb } = require("./db");
 const FILE = "./emailEngagement.json";
-const { updateEmailScore } = require("./sheetServices");
+const { updateEmailScore, updateEmailEngagement } = require("./sheetServices");
 
 let cache = null;
 let cacheTime = 0;
 const CACHE_TTL = 2000;
 const OPEN_DEBOUNCE_MS = 5 * 60 * 1000;
 
-function load() {
+/* ─────────────────────────────────────────
+   EMAIL ENGAGEMENT TRACKER (MongoDB with local JSON fallback)
+───────────────────────────────────────── */
+
+function loadLocal() {
   const now = Date.now();
   if (cache && (now - cacheTime) < CACHE_TTL) return cache;
 
@@ -27,7 +32,7 @@ function load() {
   }
 }
 
-function save(data) {
+function saveLocal(data) {
   const tmp = `${FILE}.tmp`;
 
   try {
@@ -41,9 +46,34 @@ function save(data) {
   }
 }
 
-function init(key) {
-  const data = load();
+async function init(key) {
+  if (isEnabled()) {
+    try {
+      const db = getDb();
+      let user = await db.collection("engagement").findOne({ _id: key });
+      if (!user) {
+        user = {
+          _id: key,
+          session: 1,
+          opened: false,
+          replied: false,
+          clicked: false,
+          score: 0,
+          finalScore: 0,
+          level: "COLD",
+          openCount: 0,
+          clickCount: 0
+        };
+        await db.collection("engagement").insertOne(user);
+      }
+      return { user };
+    } catch (err) {
+      console.error("MongoDB init tracker error, falling back to local JSON:", err.message);
+    }
+  }
 
+  // Local JSON fallback
+  const data = loadLocal();
   if (!data[key]) {
     data[key] = {
       session: 1,
@@ -56,69 +86,171 @@ function init(key) {
       openCount: 0,
       clickCount: 0
     };
-    save(data);
+    saveLocal(data);
   }
-
-  return { data, key };
+  return { user: data[key], localData: data };
 }
 
-function trackOpen(key, meta = {}) {
-  const { data } = init(key);
+async function trackOpen(key, meta = {}) {
+  const { user, localData } = await init(key);
   const now = Date.now();
-  const shouldCount = !data[key].lastOpenAt || (now - data[key].lastOpenAt) > OPEN_DEBOUNCE_MS;
+  const shouldCount = !user.lastOpenAt || (now - user.lastOpenAt) > OPEN_DEBOUNCE_MS;
+
+  const updates = {
+    opened: true,
+    firstOpenAt: user.firstOpenAt || now,
+    lastOpenAt: now,
+    lastOpenIp: meta.ip || user.lastOpenIp || null,
+    lastOpenUserAgent: meta.userAgent || user.lastOpenUserAgent || null,
+    lastOpenSource: meta.source || user.lastOpenSource || "pixel"
+  };
 
   if (shouldCount) {
-    data[key].openCount = (data[key].openCount || 0) + 1;
+    updates.openCount = (user.openCount || 0) + 1;
   }
 
-  data[key].opened = true;
-  data[key].firstOpenAt = data[key].firstOpenAt || now;
-  data[key].lastOpenAt = now;
-  data[key].lastOpenIp = meta.ip || data[key].lastOpenIp || null;
-  data[key].lastOpenUserAgent = meta.userAgent || data[key].lastOpenUserAgent || null;
-  data[key].lastOpenSource = meta.source || data[key].lastOpenSource || "pixel";
-  save(data);
+  if (isEnabled()) {
+    try {
+      const db = getDb();
+      await db.collection("engagement").updateOne(
+        { _id: key },
+        { $set: updates }
+      );
+    } catch (err) {
+      console.error("MongoDB trackOpen error, falling back to local JSON:", err.message);
+      const local = localData || loadLocal();
+      Object.assign(local[key], updates);
+      saveLocal(local);
+    }
+  } else {
+    Object.assign(localData[key], updates);
+    saveLocal(localData);
+  }
 
-  console.log(`EMAIL OPEN: ${key} (total opens: ${data[key].openCount || 0})`);
+  const finalOpenCount = shouldCount ? (user.openCount || 0) + 1 : (user.openCount || 0);
+  console.log(`EMAIL OPEN: ${key} (total opens: ${finalOpenCount})`);
+
+  updateEmailEngagement(key, { opened: true, neverEngaged: false }).catch(err => {
+    console.error("Failed to update email open in Google Sheet:", err.message);
+  });
 }
 
-function trackReply(key) {
-  const { data } = init(key);
+async function trackReply(key) {
+  const { user, localData } = await init(key);
 
-  if (!data[key].replied) {
-    data[key].replied = true;
-    data[key].repliedAt = Date.now();
-    save(data);
+  if (!user.replied) {
+    const updates = {
+      replied: true,
+      repliedAt: Date.now()
+    };
+
+    if (isEnabled()) {
+      try {
+        const db = getDb();
+        await db.collection("engagement").updateOne(
+          { _id: key },
+          { $set: updates }
+        );
+      } catch (err) {
+        console.error("MongoDB trackReply error, falling back to local JSON:", err.message);
+        const local = localData || loadLocal();
+        Object.assign(local[key], updates);
+        saveLocal(local);
+      }
+    } else {
+      Object.assign(localData[key], updates);
+      saveLocal(localData);
+    }
     console.log("EMAIL REPLY:", key);
   }
+
+  updateEmailEngagement(key, { replied: true, neverEngaged: false }).catch(err => {
+    console.error("Failed to update email reply in Google Sheet:", err.message);
+  });
 }
 
-function trackClick(key) {
-  const { data } = init(key);
-  data[key].clickCount = (data[key].clickCount || 0) + 1;
-  data[key].clicked = true;
-  data[key].lastClickAt = Date.now();
-  save(data);
-  console.log(`EMAIL CLICK: ${key} (total clicks: ${data[key].clickCount})`);
+async function trackClick(key) {
+  const { user, localData } = await init(key);
+  const updates = {
+    clickCount: (user.clickCount || 0) + 1,
+    clicked: true,
+    lastClickAt: Date.now()
+  };
+
+  if (isEnabled()) {
+    try {
+      const db = getDb();
+      await db.collection("engagement").updateOne(
+        { _id: key },
+        { $set: updates }
+      );
+    } catch (err) {
+      console.error("MongoDB trackClick error, falling back to local JSON:", err.message);
+      const local = localData || loadLocal();
+      Object.assign(local[key], updates);
+      saveLocal(local);
+    }
+  } else {
+    Object.assign(localData[key], updates);
+    saveLocal(localData);
+  }
+  console.log(`EMAIL CLICK: ${key} (total clicks: ${updates.clickCount})`);
 }
 
-function trackCourseView(key, course) {
-  const { data } = init(key);
-  data[key].courseViewed = true;
-  data[key].courseName = course;
-  save(data);
+async function trackCourseView(key, course) {
+  const { user, localData } = await init(key);
+  const updates = {
+    courseViewed: true,
+    courseName: course
+  };
+
+  if (isEnabled()) {
+    try {
+      const db = getDb();
+      await db.collection("engagement").updateOne(
+        { _id: key },
+        { $set: updates }
+      );
+    } catch (err) {
+      console.error("MongoDB trackCourseView error, falling back to local JSON:", err.message);
+      const local = localData || loadLocal();
+      Object.assign(local[key], updates);
+      saveLocal(local);
+    }
+  } else {
+    Object.assign(localData[key], updates);
+    saveLocal(localData);
+  }
 }
 
-function saveLastQuestion(key, text) {
-  const { data } = init(key);
-  data[key].lastQuestion = text;
-  data[key].lastQuestionAt = Date.now();
-  save(data);
+async function saveLastQuestion(key, text) {
+  const { user, localData } = await init(key);
+  const updates = {
+    lastQuestion: text,
+    lastQuestionAt: Date.now()
+  };
+
+  if (isEnabled()) {
+    try {
+      const db = getDb();
+      await db.collection("engagement").updateOne(
+        { _id: key },
+        { $set: updates }
+      );
+    } catch (err) {
+      console.error("MongoDB saveLastQuestion error, falling back to local JSON:", err.message);
+      const local = localData || loadLocal();
+      Object.assign(local[key], updates);
+      saveLocal(local);
+    }
+  } else {
+    Object.assign(localData[key], updates);
+    saveLocal(localData);
+  }
 }
 
 async function completeSession(key) {
-  const data = load();
-  const user = data[key];
+  const { user, localData } = await init(key);
   if (!user) return;
 
   let sessionScore = 0;
@@ -126,14 +258,44 @@ async function completeSession(key) {
   if (user.replied) sessionScore += 11;
   if (user.clicked) sessionScore += 11;
 
-  user.score += sessionScore;
-  user.finalScore = Math.round(user.score / 10);
-  user.level = user.finalScore >= 8 ? "HOT" : user.finalScore >= 5 ? "WARM" : "COLD";
-  user.completedAt = Date.now();
+  const totalScore = (user.score || 0) + sessionScore;
+  const finalScore = Math.round(totalScore / 10);
+  const level = finalScore >= 8 ? "HOT" : finalScore >= 5 ? "WARM" : "COLD";
+  const now = Date.now();
+
+  const updates = {
+    score: totalScore,
+    finalScore: finalScore,
+    level: level,
+    completedAt: now,
+    opened: false,
+    replied: false,
+    clicked: false,
+    lastQuestion: null,
+    session: user.session < 3 ? user.session + 1 : user.session
+  };
+
+  if (isEnabled()) {
+    try {
+      const db = getDb();
+      await db.collection("engagement").updateOne(
+        { _id: key },
+        { $set: updates }
+      );
+    } catch (err) {
+      console.error("MongoDB completeSession error, falling back to local JSON:", err.message);
+      const local = localData || loadLocal();
+      Object.assign(local[key], updates);
+      saveLocal(local);
+    }
+  } else {
+    Object.assign(localData[key], updates);
+    saveLocal(localData);
+  }
 
   if (sessionScore > 0) {
     try {
-      await updateEmailScore(key, user.finalScore, user.level);
+      await updateEmailScore(key, finalScore, level);
     } catch (err) {
       console.log("Sheet score update failed:", err.message);
     }
@@ -143,30 +305,32 @@ async function completeSession(key) {
 EMAIL ENGAGEMENT
 Key        : ${key}
 Session    : ${user.session}
-Opened     : ${user.opened} (${user.openCount || 0}x)
+Opened     : ${user.opened} (${updates.openCount || user.openCount || 0}x)
 Replied    : ${user.replied}
-Clicked    : ${user.clicked} (${user.clickCount || 0}x)
+Clicked    : ${user.clicked} (${updates.clickCount || user.clickCount || 0}x)
 SessionPts : ${sessionScore}
-TotalScore : ${user.score}
-FinalScore : ${user.finalScore}/10
-Level      : ${user.level}
+TotalScore : ${totalScore}
+FinalScore : ${finalScore}/10
+Level      : ${level}
 ------------------------`);
-
-  user.opened = false;
-  user.replied = false;
-  user.clicked = false;
-  user.lastQuestion = null;
-  if (user.session < 3) user.session += 1;
-
-  save(data);
 }
 
-function scoreOutOf10(key) {
-  return load()[key]?.finalScore || 0;
+async function scoreOutOf10(key) {
+  const user = await getStatus(key);
+  return user?.finalScore || 0;
 }
 
-function getStatus(key) {
-  return load()[key] || null;
+async function getStatus(key) {
+  if (isEnabled()) {
+    try {
+      const db = getDb();
+      const doc = await db.collection("engagement").findOne({ _id: key });
+      return doc;
+    } catch (err) {
+      console.error("MongoDB getStatus error, falling back to local JSON:", err.message);
+    }
+  }
+  return loadLocal()[key] || null;
 }
 
 module.exports = {

@@ -31,7 +31,7 @@ function startReminder() {
   reminderStarted = true;
 
   cron.schedule("* * * * *", async () => {
-    const users = store.getStore();
+    const users = await store.getStore();
     const now = Date.now();
 
     for (const key in users) {
@@ -39,14 +39,14 @@ function startReminder() {
       const session = Number(user.session);
 
       if (![1, 2, 3].includes(session)) {
-        store.deleteUser(key);
+        await store.deleteUser(key);
         continue;
       }
 
       if (user.optOut) continue;
 
       const email = user.email;
-      const status = tracker.getStatus(key) || {};
+      const status = await tracker.getStatus(key) || {};
       const opened = status.opened || false;
       const question = status.lastQuestion || null;
       const course = getTrackedCourse(user, status) || "our business programs";
@@ -67,14 +67,7 @@ function startReminder() {
       console.log(`\n${email} | viewerScore:${viewerScore} | level:${viewerLevel} | replied:${!!question}`);
 
       if (session === 1 || session === 2 || session === 3) {
-        const subject = buildFollowupSubject({
-          session,
-          viewerLevel,
-          question,
-          course
-        });
-
-        const html = await renderFollowupEmail(
+        const emailData = await renderFollowupEmail(
           name,
           email,
           course,
@@ -84,7 +77,15 @@ function startReminder() {
           question
         );
 
-        const userData = store.getStore()[key] || {};
+        const html = emailData.html;
+        const subject = emailData.subject || buildFollowupSubject({
+          session,
+          viewerLevel,
+          question,
+          course
+        });
+
+        const userData = await store.getUser(key) || {};
         const result = await mailer.sendEmail({
           to: email,
           subject,
@@ -97,10 +98,10 @@ function startReminder() {
           await tracker.completeSession(key);
 
           if (session >= 3) {
-            store.deleteUser(key);
+            await store.deleteUser(key);
             console.log(`Final session sent -> ${email} | level:${viewerLevel}`);
           } else {
-            store.updateUser(key, {
+            await store.updateUser(key, {
               session: session + 1,
               lastSent: now
             });
@@ -110,7 +111,7 @@ function startReminder() {
         }
       } else {
         await tracker.completeSession(key);
-        store.deleteUser(key);
+        await store.deleteUser(key);
         console.log(`All sessions complete -> ${email}`);
       }
     }

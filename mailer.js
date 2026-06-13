@@ -3,6 +3,7 @@ require("dotenv").config();
 const nodemailer = require("nodemailer");
 const crypto     = require("crypto");
 const fs         = require("fs");
+const { isEnabled, getDb } = require("./services/db");
 
 /* ═══════════════════════════════════════════════════════════
    DAILY EMAIL LIMIT
@@ -16,7 +17,19 @@ function getTodayDate() {
   return new Date().toISOString().slice(0, 10);
 }
 
-function readLimitData() {
+async function readLimitData() {
+  if (isEnabled()) {
+    try {
+      const db = getDb();
+      const doc = await db.collection("system_limits").findOne({ _id: "dailyLimit" });
+      if (doc) {
+        return { date: doc.date, count: doc.count };
+      }
+    } catch (err) {
+      console.error("MongoDB readLimitData error, falling back to local JSON:", err.message);
+    }
+  }
+
   try {
     if (!fs.existsSync(LIMIT_FILE)) return { date: getTodayDate(), count: 0 };
     return JSON.parse(fs.readFileSync(LIMIT_FILE));
@@ -25,7 +38,21 @@ function readLimitData() {
   }
 }
 
-function saveLimitData(data) {
+async function saveLimitData(data) {
+  if (isEnabled()) {
+    try {
+      const db = getDb();
+      await db.collection("system_limits").updateOne(
+        { _id: "dailyLimit" },
+        { $set: { date: data.date, count: data.count } },
+        { upsert: true }
+      );
+      return;
+    } catch (err) {
+      console.error("MongoDB saveLimitData error, falling back to local JSON:", err.message);
+    }
+  }
+
   const tmp = LIMIT_FILE + ".tmp";
   try {
     fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
@@ -35,24 +62,25 @@ function saveLimitData(data) {
   }
 }
 
-function isDailyLimitReached() {
-  const data = readLimitData();
+async function isDailyLimitReached() {
+  const data = await readLimitData();
   if (data.date !== getTodayDate()) return false;
-  return data.count >= DAILY_LIMIT;
+  const limit = await getEffectiveLimit();
+  return data.count >= limit;
 }
 
-function incrementDailyCount() {
-  const data  = readLimitData();
+async function incrementDailyCount() {
+  const data  = await readLimitData();
   const today = getTodayDate();
   if (data.date !== today) {
-    saveLimitData({ date: today, count: 1 });
+    await saveLimitData({ date: today, count: 1 });
   } else {
-    saveLimitData({ date: today, count: data.count + 1 });
+    await saveLimitData({ date: today, count: data.count + 1 });
   }
 }
 
-function getDailyCount() {
-  const data  = readLimitData();
+async function getDailyCount() {
+  const data  = await readLimitData();
   if (data.date !== getTodayDate()) return 0;
   return data.count;
 }
@@ -68,7 +96,22 @@ const WARMUP_FILE = "./warmup.json";
 // Day 1: 20, Day 2: 40, Day 3: 80, Day 4: 150, Day 5: 250, Day 6+: 490
 const WARMUP_SCHEDULE = [20, 40, 80, 150, 250, 490];
 
-function getWarmupData() {
+async function getWarmupData() {
+  if (isEnabled()) {
+    try {
+      const db = getDb();
+      const doc = await db.collection("system_limits").findOne({ _id: "warmup" });
+      if (doc) {
+        return { startDate: doc.startDate, day: doc.day };
+      }
+      const initial = { startDate: getTodayDate(), day: 1 };
+      await db.collection("system_limits").insertOne({ _id: "warmup", ...initial });
+      return initial;
+    } catch (err) {
+      console.error("MongoDB getWarmupData error, falling back to local JSON:", err.message);
+    }
+  }
+
   try {
     if (!fs.existsSync(WARMUP_FILE)) {
       const data = { startDate: getTodayDate(), day: 1 };
@@ -81,8 +124,8 @@ function getWarmupData() {
   }
 }
 
-function getWarmupLimit() {
-  const data  = getWarmupData();
+async function getWarmupLimit() {
+  const data  = await getWarmupData();
   const start = new Date(data.startDate);
   const today = new Date(getTodayDate());
   const daysPassed = Math.floor((today - start) / (1000 * 60 * 60 * 24));
@@ -90,8 +133,9 @@ function getWarmupLimit() {
   return WARMUP_SCHEDULE[idx];
 }
 
-function getEffectiveLimit() {
-  return Math.min(DAILY_LIMIT, getWarmupLimit());
+async function getEffectiveLimit() {
+  const limit = await getWarmupLimit();
+  return Math.min(DAILY_LIMIT, limit);
 }
 
 /* ═══════════════════════════════════════════════════════════
@@ -257,9 +301,10 @@ async function sendEmail({ to, subject, html, text, inReplyTo, references, isRep
 
   // Warm-up aware daily limit check
   // Replies are exempt — user already replied, we must respond
-  const effectiveLimit = getEffectiveLimit();
-  if (!isReply && getDailyCount() >= effectiveLimit) {
-    console.log(`⛔ Daily limit reached (${getDailyCount()}/${effectiveLimit}) — warmup day limit`);
+  const effectiveLimit = await getEffectiveLimit();
+  const dailyCount = await getDailyCount();
+  if (!isReply && dailyCount >= effectiveLimit) {
+    console.log(`⛔ Daily limit reached (${dailyCount}/${effectiveLimit}) — warmup day limit`);
     return { ok: false, error: "DAILY_LIMIT_REACHED" };
   }
 
@@ -315,8 +360,8 @@ async function sendEmail({ to, subject, html, text, inReplyTo, references, isRep
         });
       }
 
-      console.log(`📤 Email sent: ${to} | msgId: ${info.messageId} | today: ${getDailyCount() + 1}/${effectiveLimit}`);
-      incrementDailyCount();
+      console.log(`📤 Email sent: ${to} | msgId: ${info.messageId} | today: ${dailyCount + 1}/${effectiveLimit}`);
+      await incrementDailyCount();
       return { ok: true, messageId: info.messageId, accepted: info.accepted, rejected: info.rejected };
 
     } catch (err) {
@@ -362,7 +407,8 @@ async function sendEmail({ to, subject, html, text, inReplyTo, references, isRep
 async function verifyConnection() {
   try {
     await transporter.verify();
-    console.log(`✅ SMTP connection verified — Gmail ready | warmup limit today: ${getEffectiveLimit()}`);
+    const limit = await getEffectiveLimit();
+    console.log(`✅ SMTP connection verified — Gmail ready | warmup limit today: ${limit}`);
     return true;
   } catch (err) {
     console.error(`⚠️  SMTP verify failed [${err.code}]: ${err.message}`);

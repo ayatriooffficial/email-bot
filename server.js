@@ -2,6 +2,7 @@ require("dotenv").config();
 
 const express       = require("express");
 const app           = express();
+const { connectDB } = require("./services/db");
 const tracker       = require("./services/emailTracker");
 const { sendBulk }  = require("./emailCampaign");
 const startReminder = require("./emailScheduler");
@@ -67,10 +68,10 @@ const PIXEL = Buffer.from(
   "base64"
 );
 
-app.get("/img/:key", rateLimit(10), (req, res) => {
+app.get("/img/:key", rateLimit(10), async (req, res) => {
   const key = sanitizeParam(req.params.key);
   if (!key) return res.status(400).end();
-  tracker.trackOpen(key, getRequestMeta(req, "pixel"));
+  await tracker.trackOpen(key, getRequestMeta(req, "pixel"));
   console.log("👀 Email opened:", key);
   res.writeHead(200, {
     "Content-Type"  : "image/gif",
@@ -84,48 +85,48 @@ app.get("/img/:key", rateLimit(10), (req, res) => {
 });
 
 /* ─── CLICK TRACKERS ─── */
-app.get("/w/:key", rateLimit(10), (req, res) => {
+app.get("/w/:key", rateLimit(10), async (req, res) => {
   const key = sanitizeParam(req.params.key);
   if (!key) return res.redirect("https://charter-temp.vercel.app");
-  tracker.trackOpen(key, getRequestMeta(req, "cta"));
-  tracker.trackClick(key);
+  await tracker.trackOpen(key, getRequestMeta(req, "cta"));
+  await tracker.trackClick(key);
   console.log("🌐 Clicked (programs):", key);
   res.redirect("https://charter-temp.vercel.app");
 });
 
-app.get("/a/:key", rateLimit(10), (req, res) => {
+app.get("/a/:key", rateLimit(10), async (req, res) => {
   const key = sanitizeParam(req.params.key);
   if (!key) return res.redirect("https://charter-temp.vercel.app/apply");
-  tracker.trackOpen(key, getRequestMeta(req, "apply"));
-  tracker.trackClick(key);
+  await tracker.trackOpen(key, getRequestMeta(req, "apply"));
+  await tracker.trackClick(key);
   console.log("🌐 Clicked (apply):", key);
   res.redirect("https://charter-temp.vercel.app/apply");
 });
 
 /* ─── STATUS ─── */
-app.get("/status", (req, res) => {
+app.get("/status", async (req, res) => {
   const token= req.query.token || req.headers["x-status-token"]
   if (token !== (process.env.STATUS_TOKEN)) {
     return res.status(401).json({ error: "Unauthorized" });
   }
   res.json({
     status       : "running",
-    dailyCount   : getDailyCount(),
-    dailyLimit   : getEffectiveLimit(),
-    limitReached : isDailyLimitReached(),
+    dailyCount   : await getDailyCount(),
+    dailyLimit   : await getEffectiveLimit(),
+    limitReached : await isDailyLimitReached(),
     uptime       : process.uptime(),
     memoryMB     : Math.round(process.memoryUsage().heapUsed / 1024 / 1024)
   });
 });
 
 /* ─── UNSUBSCRIBE ─── */
-app.get("/unsubscribe/:key", (req, res) => {
+app.get("/unsubscribe/:key", async (req, res) => {
   const key   = sanitizeParam(req.params.key);
   const store = require("./services/emailStore");
-  const users = store.getStore();
+  const users = await store.getStore();
 
   if (key && users[key]) {
-    store.updateUser(key, {
+    await store.updateUser(key, {
       optOut      : true,
       unsubscribed: true,
       unsubAt     : Date.now()
@@ -159,6 +160,8 @@ function sanitizeParam(val) {
 async function startServer() {
   if (runtimeStarted) return;
   runtimeStarted = true;
+
+  await connectDB();
 
   const smtpOk = await verifyConnection();
   if (!smtpOk) {

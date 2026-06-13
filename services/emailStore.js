@@ -1,11 +1,11 @@
 const fs   = require("fs");
+const { isEnabled, getDb } = require("./db");
+
 const FILE = "./emailStore.json";
 
 /* ─────────────────────────────────────────
-   EMAIL STORE
+   EMAIL STORE (MongoDB with local JSON fallback)
    Key: email normalized → user_gmail_com
-   Atomic write: write to temp → rename
-   Prevents corruption on crash mid-write
 ───────────────────────────────────────── */
 
 function normalizeEmail(email) {
@@ -16,12 +16,12 @@ function toKey(email) {
   return normalizeEmail(email).replace(/[@.]/g, "_");
 }
 
-// In-memory cache to reduce disk reads
+// In-memory cache to reduce disk reads for JSON fallback
 let _cache = null;
 let _cacheTime = 0;
 const CACHE_TTL = 2000; // 2 seconds
 
-function load() {
+function loadLocal() {
   const now = Date.now();
   if (_cache && (now - _cacheTime) < CACHE_TTL) return _cache;
 
@@ -41,8 +41,7 @@ function load() {
 }
 
 // Atomic write — write to temp file then rename
-// Prevents corruption if process crashes mid-write
-function save(data) {
+function saveLocal(data) {
   const tmp = FILE + ".tmp";
   try {
     fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
@@ -55,31 +54,132 @@ function save(data) {
   }
 }
 
-function getStore()           { return load(); }
-function setUser(key, data)   { const s = load(); s[key] = data; save(s); }
-function deleteUser(key)      { const s = load(); delete s[key]; save(s); }
-function findUserByEmail(email) {
-  const key = toKey(email);
-  return load()[key] ? key : null;
+async function getStore() {
+  if (isEnabled()) {
+    try {
+      const db = getDb();
+      const docs = await db.collection("campaign_state").find({}).toArray();
+      const store = {};
+      for (const doc of docs) {
+        const { _id, ...data } = doc;
+        store[_id] = data;
+      }
+      return store;
+    } catch (err) {
+      console.error("MongoDB getStore error, falling back to local JSON:", err.message);
+    }
+  }
+  return loadLocal();
 }
 
-function updateUser(key, data) {
-  const s = load();
-  s[key]  = { ...s[key], ...data };
-  save(s);
+async function getUser(key) {
+  if (isEnabled()) {
+    try {
+      const db = getDb();
+      const doc = await db.collection("campaign_state").findOne({ _id: key });
+      if (doc) {
+        const { _id, ...data } = doc;
+        return data;
+      }
+      return null;
+    } catch (err) {
+      console.error("MongoDB getUser error, falling back to local JSON:", err.message);
+    }
+  }
+  return loadLocal()[key] || null;
 }
 
-function addUser(email) {
+async function setUser(key, data) {
+  if (isEnabled()) {
+    try {
+      const db = getDb();
+      await db.collection("campaign_state").updateOne(
+        { _id: key },
+        { $set: data },
+        { upsert: true }
+      );
+      return;
+    } catch (err) {
+      console.error("MongoDB setUser error, falling back to local JSON:", err.message);
+    }
+  }
+  const s = loadLocal();
+  s[key] = data;
+  saveLocal(s);
+}
+
+async function deleteUser(key) {
+  if (isEnabled()) {
+    try {
+      const db = getDb();
+      await db.collection("campaign_state").deleteOne({ _id: key });
+      return;
+    } catch (err) {
+      console.error("MongoDB deleteUser error, falling back to local JSON:", err.message);
+    }
+  }
+  const s = loadLocal();
+  delete s[key];
+  saveLocal(s);
+}
+
+async function findUserByEmail(email) {
   const key = toKey(email);
-  const s   = load();
+  const user = await getUser(key);
+  return user ? key : null;
+}
+
+async function updateUser(key, data) {
+  if (isEnabled()) {
+    try {
+      const db = getDb();
+      await db.collection("campaign_state").updateOne(
+        { _id: key },
+        { $set: data }
+      );
+      return;
+    } catch (err) {
+      console.error("MongoDB updateUser error, falling back to local JSON:", err.message);
+    }
+  }
+  const s = loadLocal();
+  if (s[key]) {
+    s[key] = { ...s[key], ...data };
+    saveLocal(s);
+  }
+}
+
+async function addUser(email) {
+  const key = toKey(email);
+  if (isEnabled()) {
+    try {
+      const db = getDb();
+      await db.collection("campaign_state").updateOne(
+        { _id: key },
+        {
+          $setOnInsert: {
+            email,
+            session: 1,
+            lastSent: Date.now(),
+            optOut: false
+          }
+        },
+        { upsert: true }
+      );
+      return;
+    } catch (err) {
+      console.error("MongoDB addUser error, falling back to local JSON:", err.message);
+    }
+  }
+  const s = loadLocal();
   if (!s[key]) {
     s[key] = { email, session: 1, lastSent: Date.now(), optOut: false };
-    save(s);
+    saveLocal(s);
   }
 }
 
 module.exports = {
   getStore, setUser, updateUser,
   deleteUser, addUser, toKey,
-  normalizeEmail, findUserByEmail
+  normalizeEmail, findUserByEmail, getUser
 };

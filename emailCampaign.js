@@ -70,7 +70,7 @@ async function sendBulk() {
     const key = toEmailKey(email);
 
     // Skip bounced or unsubscribed users
-    const existing = store.getStore()[key];
+    const existing = await store.getUser(key);
     if (existing?.bounced) {
       console.log(`🚫 Skipping bounced: ${email}`);
       await markEmailSent(lead);
@@ -88,10 +88,9 @@ async function sendBulk() {
       const viewerLevel = getViewerLevel(viewerScore);
       console.log(`viewerScore for ${email}: ${viewerScore} → ${viewerLevel}`);
 
-      const html = await renderIntroEmail(name, email, BASE_URL, viewerLevel);
-
-      // Subject passed as undefined — mailer rotates subjects automatically
-      const subject = buildIntroSubject({ viewerLevel, name });
+      const emailData = await renderIntroEmail(name, email, BASE_URL, viewerLevel);
+      const html = emailData.html;
+      const subject = emailData.subject || buildIntroSubject({ viewerLevel, name });
       const result = await mailer.sendEmail({
         to  : email,
         subject,
@@ -99,7 +98,7 @@ async function sendBulk() {
       });
 
       if (result.ok) {
-        store.setUser(key, {
+        await store.setUser(key, {
           email,
           name,
           course   : null,

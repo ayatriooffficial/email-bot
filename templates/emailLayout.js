@@ -218,7 +218,8 @@ async function renderIntroEmail(name, email, baseUrl, viewerLevel) {
   const content = await getIntroContent(name, viewerLevel, email);
   const body = buildBody(content, name, key, url);
 
-  return emailLayout(content.heading || "Program Information", body, key, true);
+  const html = emailLayout(content.heading || "Program Information", body, key, true);
+  return { html, subject: content.subject };
 }
 
 async function renderFollowupEmail(name, email, course, baseUrl, viewerLevel, session, question = null) {
@@ -229,7 +230,8 @@ async function renderFollowupEmail(name, email, course, baseUrl, viewerLevel, se
   const content = await getFollowupContent(name, course, viewerLevel, session, question, email);
   const body = buildBody(content, name, key, url);
 
-  return emailLayout(content.heading || "Program Follow-up", body, key, true);
+  const html = emailLayout(content.heading || "Program Follow-up", body, key, true);
+  return { html, subject: content.subject };
 }
 
 async function renderReplyEmail(userMessage, userKey, intent, baseUrl, options = {}) {

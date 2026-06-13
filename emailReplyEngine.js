@@ -20,8 +20,8 @@ function getTrackedCourse(user, status) {
 }
 
 async function emailReplyEngine(msg, userKey, intent = "OTHER", leadName = "") {
-  const user = store.getStore()[userKey] || {};
-  const status = tracker.getStatus(userKey) || {};
+  const user = await store.getUser(userKey) || {};
+  const status = await tracker.getStatus(userKey) || {};
 
   return renderReplyEmail(msg.body || "", userKey, intent, BASE_URL, {
     name: leadName || user.name || "Applicant",

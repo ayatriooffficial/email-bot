@@ -74,7 +74,10 @@ const REQUIRED_HEADERS = [
   'level',
   'sentmail',
   'emailScore',
-  'emailLevel'
+  'emailLevel',
+  'emailOpened',
+  'emailReplied',
+  'emailNeverEngaged'
 ];
 
 async function loadSheet() {
@@ -134,8 +137,11 @@ async function getNewEmailLeads() {
 async function markEmailSent(lead) {
   try {
     lead.row._rawData[18] = "yes";
+    lead.row._rawData[21] = "no";
+    lead.row._rawData[22] = "no";
+    lead.row._rawData[23] = "yes";
     await lead.row.save();
-    console.log("✅ Email marked sent →", lead.email);
+    console.log("✅ Email marked sent & engagement initialized →", lead.email);
   } catch (err) {
     console.log("Sheet markEmailSent error:", err.message);
   }
@@ -197,7 +203,8 @@ async function getViewerScore(email) {
     for (const row of rows) {
       const rowEmail = String(row._rawData[2] || "").toLowerCase().trim();
       if (rowEmail === target) {
-        const score = Number(row._rawData[6] || 0);
+        const rawScore = row._rawData[6];
+        const score = isNaN(Number(rawScore)) ? 0 : Number(rawScore || 0);
         // Evict oldest entry if cache is full
         if (Object.keys(viewerScoreCache).length >= VIEWER_CACHE_MAX) {
           const oldest = Object.keys(viewerScoreCache).reduce((a, b) =>
@@ -217,10 +224,45 @@ async function getViewerScore(email) {
   return 0;
 }
 
+/* ─── UPDATE EMAIL ENGAGEMENT → V col (21), W col (22), X col (23) ─── */
+async function updateEmailEngagement(key, updates = {}) {
+  try {
+    const sheet = await loadSheet();
+    const rows = await sheet.getRows();
+    for (const row of rows) {
+      const rowEmail = String(row._rawData[2] || "").toLowerCase().replace(/[@.]/g, "_");
+      if (rowEmail === key) {
+        let changed = false;
+        if (updates.opened !== undefined) {
+          row._rawData[21] = updates.opened ? "yes" : "no";
+          changed = true;
+        }
+        if (updates.replied !== undefined) {
+          row._rawData[22] = updates.replied ? "yes" : "no";
+          changed = true;
+        }
+        if (updates.neverEngaged !== undefined) {
+          row._rawData[23] = updates.neverEngaged ? "yes" : "no";
+          changed = true;
+        }
+        if (changed) {
+          await row.save();
+          console.log(`📊 Email engagement updated for ${key}:`, updates);
+        }
+        return;
+      }
+    }
+    console.log("Engagement row not found for:", key);
+  } catch (err) {
+    console.log("updateEmailEngagement error:", err.message);
+  }
+}
+
 module.exports = {
   getNewEmailLeads,
   markEmailSent,
   addNewEmailLead,
   updateEmailScore,
-  getViewerScore
+  getViewerScore,
+  updateEmailEngagement
 };

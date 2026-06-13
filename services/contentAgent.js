@@ -383,20 +383,21 @@ function buildFollowupBullets({ session, viewerLevel, program, question, intent,
   ]).slice(0, 4);
 }
 
-async function tryAiVariation(prompt, fallback, maxWords = 36) {
+async function tryAiVariation(prompt, fallback, maxWords = 50) {
   try {
-    const raw = await askAI(prompt, 180);
+    const raw = await askAI(prompt, 200);
     const clean = safeText(raw).replace(/```json|```/g, "").trim();
     const parsed = JSON.parse(clean);
 
     const heading = safeText(parsed.heading) || fallback.heading;
+    const subject = safeText(parsed.subject) || fallback.subject;
     const intro = compactIntro(parsed.intro);
 
     if (!intro || intro.split(/\s+/).length > maxWords) {
       return fallback;
     }
 
-    return { heading, intro };
+    return { heading, intro, subject };
   } catch (_) {
     return fallback;
   }
@@ -408,6 +409,11 @@ async function getIntroContent(name, viewerLevel = "NO_ACTIVITY", email = "") {
   const seed = buildSeed([name, email, viewerLevel, "INTRO"]);
 
   const fallback = {
+    subject: pickVariant([
+      `Discover career growth opportunities at Charters Union of Business`,
+      `${firstName}, a quick thought on your career path`,
+      `Introduction: Business & management programs at Charters Union`
+    ], seed),
     heading: pickVariant([
       "A Quick Program Overview",
       "Programs Built for Career Growth",
@@ -422,24 +428,27 @@ async function getIntroContent(name, viewerLevel = "NO_ACTIVITY", email = "") {
 
   const prompt = `
 You are Priya Sharma, an admissions counselor at Charters Union of Business.
+Write a catchy, highly engaging first outreach email to ${firstName} to spark their interest.
 
 Return JSON only:
 {
-  "heading": "short heading",
-  "intro": "exactly two short sentences, under 32 words total, factual and natural"
+  "subject": "a catchy, click-worthy email subject line under 8 words, utilizing their name if natural",
+  "heading": "a short, hook-filled heading under 6 words",
+  "intro": "two or three conversational, value-focused sentences under 50 words total, emphasizing professional growth, career acceleration, and outcomes."
 }
 
 Constraints:
-- Mention "Charters Union of Business".
+- Mention "Charters Union of Business" in the intro.
 - Tone: ${viewer.tone}
-- No placeholders.
+- No placeholders or template tags.
 - Do not invent any statistics or claims.
 `;
 
-  const ai = await tryAiVariation(prompt, fallback, 32);
+  const ai = await tryAiVariation(prompt, fallback, 50);
 
   return {
     tag: "INTRO",
+    subject: ai.subject,
     heading: ai.heading,
     intro: ai.intro,
     stats: getProgramStats(null),
@@ -465,6 +474,11 @@ async function getFollowupContent(name, course, viewerLevel = "NO_ACTIVITY", ses
 
   if (normalizedQuestion) {
     fallback = {
+      subject: pickVariant([
+        `Regarding your question about ${getIntentTopic(intent)}`,
+        `Answering your query on ${inferredProgram?.name || "Charters Union"}`,
+        `${firstName}, quick details regarding your question`
+      ], seed),
       heading: pickVariant([
         resolvedQuestion.usedFallback ? "How I Can Help" : "Your Question, Answered Clearly",
         insight.heading,
@@ -477,6 +491,11 @@ async function getFollowupContent(name, course, viewerLevel = "NO_ACTIVITY", ses
     };
   } else if (session === 1) {
     fallback = {
+      subject: pickVariant([
+        `A quick follow-up on ${inferredProgram?.name || "our programs"}`,
+        `${firstName}, did you have any questions about the program?`,
+        `Highlights you might like: ${inferredProgram?.name || "Charters Union"}`
+      ], seed),
       heading: pickVariant([
         "A Short Follow-Up",
         "A Better Look at the Program",
@@ -486,6 +505,11 @@ async function getFollowupContent(name, course, viewerLevel = "NO_ACTIVITY", ses
     };
   } else if (session === 2) {
     fallback = {
+      subject: pickVariant([
+        `Placement highlights and career outcomes: ${inferredProgram?.name || "Charters Union"}`,
+        `${firstName}, a quick look at program ROI and CTC stats`,
+        `Where our alumni work — ${inferredProgram?.name || "Charters Union"}`
+      ], seed),
       heading: pickVariant([
         "A Closer Look at Outcomes",
         "Career Outcome Highlights",
@@ -495,6 +519,11 @@ async function getFollowupContent(name, course, viewerLevel = "NO_ACTIVITY", ses
     };
   } else {
     fallback = {
+      subject: pickVariant([
+        `Final batch details and application steps for ${inferredProgram?.name || "Charters Union"}`,
+        `Important final update regarding ${inferredProgram?.name || "Charters Union"}`,
+        `Last opportunity to join the upcoming cohort`
+      ], seed),
       heading: pickVariant([
         normalizedQuestion ? "Important Final Details" : "Final Key Details",
         normalizedQuestion ? "Final Next-Step Information" : "Important Next-Step Details",
@@ -514,26 +543,29 @@ async function getFollowupContent(name, course, viewerLevel = "NO_ACTIVITY", ses
 
   const prompt = `
 You are Priya Sharma, Admissions Counselor at Charters Union of Business.
+Write a catchy, highly engaging follow-up email to ${firstName}.
 
 Return JSON only:
 {
-  "heading": "short heading",
-  "intro": "exactly two short sentences, under 34 words total, factual and natural"
+  "subject": "a catchy, click-worthy email subject line under 8 words, utilizing their name if natural",
+  "heading": "a short, hook-filled heading under 6 words",
+  "intro": "two or three conversational, value-focused sentences under 50 words total, answering their question or highlighting program value."
 }
 
 Context:
 - Session: ${session}
 - Viewer level: ${viewerLevel}
 - Question: ${normalizedQuestion || "none"}
-- Course: ${course || "not specified"}
+- Course/Program: ${inferredProgram?.name || course || "our programs"}
 - Tone: ${viewer.tone}
-- Do not invent any statistics or urgency.
+- Do not invent any statistics or claims.
 `;
 
-  const ai = await tryAiVariation(prompt, fallback, 34);
+  const ai = await tryAiVariation(prompt, fallback, 50);
 
   return {
     tag: normalizedQuestion ? "FOLLOWUP_QUESTION" : "FOLLOWUP",
+    subject: ai.subject,
     heading: ai.heading,
     intro: normalizedQuestion
       ? resolvedQuestion.usedFallback

@@ -49,8 +49,9 @@ function extractBouncedEmail(text) {
    KNOWN LEAD FILTER
 ═══════════════════════════════════════════════════════════ */
 
-function isKnownLead(from) {
-  return !!store.getStore()[store.toKey(from)];
+async function isKnownLead(from) {
+  const user = await store.getUser(store.toKey(from));
+  return !!user;
 }
 
 const LOW_SIGNAL_REPLIES = new Set([
@@ -124,8 +125,8 @@ async function processEmail(parsed) {
       const bouncedEmail = extractBouncedEmail(text);
       if (bouncedEmail) {
         const key   = store.toKey(bouncedEmail);
-        if (store.getStore()[key]) {
-          store.updateUser(key, { optOut: true, bounced: true, bouncedAt: Date.now() });
+        if (await store.getUser(key)) {
+          await store.updateUser(key, { optOut: true, bounced: true, bouncedAt: Date.now() });
           console.log(`🚫 Bounce marked: ${bouncedEmail}`);
         }
       }
@@ -133,10 +134,10 @@ async function processEmail(parsed) {
     }
 
     /* ── 2. KNOWN LEAD FILTER ── */
-    if (!isKnownLead(from)) return;
+    if (!(await isKnownLead(from))) return;
 
     const key  = store.toKey(from);
-    const user = store.getStore()[key];
+    const user = await store.getUser(key);
 
     if (user?.optOut) return;
 
@@ -152,13 +153,13 @@ async function processEmail(parsed) {
     console.log("\n📨 LEAD REPLY FROM:", from);
     console.log("Text:", cleanText.slice(0, 120));
 
-    tracker.trackReply(key);
-    store.updateUser(key, { lastInteraction: Date.now() });
+    await tracker.trackReply(key);
+    await store.updateUser(key, { lastInteraction: Date.now() });
 
     const matchedProgram = findProgram(cleanText);
     if (matchedProgram) {
-      tracker.trackCourseView(key, matchedProgram.name);
-      store.updateUser(key, {
+      await tracker.trackCourseView(key, matchedProgram.name);
+      await store.updateUser(key, {
         course: matchedProgram.name,
         courseId: matchedProgram.id,
         courseExplicit: true,
@@ -174,7 +175,7 @@ async function processEmail(parsed) {
 
     const lowSignalReply = isLowSignalReply(cleanText, intent);
     if (!lowSignalReply) {
-      tracker.saveLastQuestion(key, cleanText.slice(0, 120));
+      await tracker.saveLastQuestion(key, cleanText.slice(0, 120));
     } else {
       console.log("Low-signal reply detected, keeping previous question context:", cleanText);
     }
