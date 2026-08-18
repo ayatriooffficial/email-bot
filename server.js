@@ -1,7 +1,8 @@
 require("dotenv").config();
 
-const express       = require("express");
-const app           = express();
+const express = require("express");
+const cors = require("cors");
+const app = express();
 const { connectDB } = require("./services/db");
 const tracker       = require("./services/emailTracker");
 const { sendBulk }  = require("./emailCampaign");
@@ -12,8 +13,34 @@ const {
   getDailyCount, isDailyLimitReached, getEffectiveLimit
 } = require("./mailer");
 
+const allowedOrigins = [
+  "http://localhost:3000",
+  "http://localhost:3001",
+  "http://localhost:4000",
+  "http://localhost:5000",
+  "http://localhost:5173",
+  "http://127.0.0.1:3000",
+  "http://127.0.0.1:4000",
+  "http://127.0.0.1:5000",
+  "http://127.0.0.1:5173"
+];
+
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+
+app.use(cors({
+  origin: function (origin, callback) {
+    if (!origin) return callback(null, true);
+    if (allowedOrigins.includes(origin)) return callback(null, true);
+    return callback(new Error("CORS policy: origin not allowed"), false);
+  },
+  credentials: true,
+  methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization", "x-status-token"]
+}));
+
+// app.use(express.json());
+// app.use(express.urlencoded({ extended: true }));
 /* ─── RATE LIMITER — in-memory, no extra package ─── */
 const rateLimitMap = new Map();
 
@@ -150,6 +177,97 @@ app.get("/unsubscribe/:key", async (req, res) => {
 /* ─── ROOT ─── */
 app.get("/", (req, res) => res.send("Email Bot running"));
 
+app.post("/api/emails/generate", async (req, res) => {
+  try {
+    const body = req.body || {};
+    const kind = body.kind || "followup";
+    const { getIntroContent, getFollowupContent } = require("./services/contentAgent");
+    const db = require("./services/db");
+
+    let pipelineContext = body.context || {};
+    if (body.title || body.subjectLine || body.previewText || body.coreAngle || body.gapKeywords) {
+      pipelineContext = {
+        ...pipelineContext,
+        slot: {
+          ...(pipelineContext.slot || {}),
+          title: body.title || pipelineContext.slot?.title || "",
+          subjectLine: body.subjectLine || pipelineContext.slot?.subjectLine || "",
+          previewText: body.previewText || pipelineContext.slot?.previewText || "",
+          coreAngle: body.coreAngle || pipelineContext.slot?.coreAngle || "",
+          gapKeywords: Array.isArray(body.gapKeywords) ? body.gapKeywords : (pipelineContext.slot?.gapKeywords || []),
+          primaryKeyword: body.primaryKeyword || pipelineContext.slot?.primaryKeyword || "",
+          type: body.type || pipelineContext.slot?.type || "email"
+        },
+        calendar: {
+          ...(pipelineContext.calendar || {}),
+          campaignName: body.campaignName || pipelineContext.calendar?.campaignName || "",
+          audienceCategory: body.audienceCategory || pipelineContext.calendar?.audienceCategory || "",
+          targetLocation: body.targetLocation || pipelineContext.calendar?.targetLocation || ""
+        }
+      };
+    }
+
+    if (body.pipelineRunId && (!pipelineContext || !Object.keys(pipelineContext).length)) {
+      const mongoDb = db.getDb();
+      if (mongoDb) {
+        const run = await mongoDb.collection("pipelineruns").findOne({ runId: body.pipelineRunId });
+        if (run?.agentOutputs) {
+          pipelineContext = {
+            persona: run.agentOutputs.personaIntelligence || {},
+            research: run.agentOutputs.researchIntelligence || {},
+            competitor: run.agentOutputs.competitorIntelligence || {},
+            blueprint: run.agentOutputs.orchestratorBlueprint || {}
+          };
+        }
+      }
+    }
+
+    let content;
+    if (kind === "intro") {
+      content = await getIntroContent(
+        body.name || "there",
+        body.viewerLevel || "NO_ACTIVITY",
+        body.email || "",
+        pipelineContext
+      );
+    } else if (kind === "followup") {
+      content = await getFollowupContent(
+        body.name || "there",
+        body.course || "",
+        body.viewerLevel || "NO_ACTIVITY",
+        body.session || 1,
+        body.question || null,
+        body.email || "",
+        pipelineContext
+      );
+    } else {
+      return res.status(400).json({ success: false, error: "unsupported kind" });
+    }
+
+    const emailDoc = {
+      tag: content.tag || (kind === "intro" ? "INTRO" : "FOLLOWUP"),
+      subject: content.subject || "",
+      heading: content.heading || "",
+      intro: content.intro || "",
+      stats: Array.isArray(content.stats) ? content.stats : [],
+      bullets: Array.isArray(content.bullets) ? content.bullets : [],
+      programs: Array.isArray(content.programs) ? content.programs : [],
+      program: content.program || null,
+      status: "pending",
+      calendarId: body.calendarId || "",
+      slotKey: body.slotKey || "",
+      pipelineRunId: body.pipelineRunId || "",
+      createdAt: new Date()
+    };
+
+    const responseId = `generated_${Date.now()}_${Math.random().toString(16).slice(2, 8)}`;
+    return res.json({ success: true, id: responseId, subject: emailDoc.subject, email: emailDoc });
+  } catch (err) {
+    console.error("Error generating contentAgent email via API:", err?.message || err);
+    return res.status(500).json({ success: false, error: "server error" });
+  }
+});
+
 /* ─── SANITIZE ROUTE PARAMS ─── */
 function sanitizeParam(val) {
   if (!val) return "";
@@ -195,7 +313,7 @@ process.on("uncaughtException", (err) => {
   console.error("❌ Uncaught Exception:", err?.message || err);
 });
 
-const PORT = process.env.PORT || 4000;
+const PORT = process.env.PORT || 6001;
 app.listen(PORT, () => {
   console.log(`✅ Email Bot running on port ${PORT}`);
   startServer();

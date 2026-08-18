@@ -287,6 +287,38 @@ function getIntentTopic(intent) {
   return topics[intent] || "program details";
 }
 
+function summarizePipelineContext(context = {}) {
+  const persona = context.persona || {};
+  const research = context.research || {};
+  const competitor = context.competitor || {};
+  const blueprint = context.blueprint || {};
+  const slot = context.slot || {};
+  const calendar = context.calendar || {};
+
+  const fragments = [
+    persona?.profile ? `personaProfile: ${safeText(persona.profile)}` : "",
+    persona?.goals?.length ? `personaGoals: ${JSON.stringify(persona.goals.slice(0, 5))}` : "",
+    research?.summary ? `researchSummary: ${safeText(research.summary)}` : "",
+    research?.keyFindings?.length ? `researchFindings: ${JSON.stringify(research.keyFindings.slice(0, 5))}` : "",
+    competitor?.summary ? `competitorSummary: ${safeText(competitor.summary)}` : "",
+    competitor?.strengths?.length ? `competitorStrengths: ${JSON.stringify(competitor.strengths.slice(0, 5))}` : "",
+    blueprint?.contentDirection ? `contentDirection: ${safeText(blueprint.contentDirection)}` : "",
+    blueprint?.targetKeywords?.length ? `targetKeywords: ${JSON.stringify(blueprint.targetKeywords.slice(0, 8))}` : "",
+    blueprint?.emotionalHook ? `emotionalHook: ${safeText(blueprint.emotionalHook)}` : "",
+    slot?.title ? `slotTitle: ${safeText(slot.title)}` : "",
+    slot?.subjectLine ? `subjectLine: ${safeText(slot.subjectLine)}` : "",
+    slot?.previewText ? `previewText: ${safeText(slot.previewText)}` : "",
+    slot?.coreAngle ? `coreAngle: ${safeText(slot.coreAngle)}` : "",
+    slot?.gapKeywords?.length ? `gapKeywords: ${JSON.stringify(slot.gapKeywords.slice(0, 8))}` : "",
+    slot?.primaryKeyword ? `primaryKeyword: ${safeText(slot.primaryKeyword)}` : "",
+    calendar?.campaignName ? `campaignName: ${safeText(calendar.campaignName)}` : "",
+    calendar?.audienceCategory ? `audienceCategory: ${safeText(calendar.audienceCategory)}` : "",
+    calendar?.targetLocation ? `targetLocation: ${safeText(calendar.targetLocation)}` : ""
+  ].filter(Boolean);
+
+  return fragments.length ? fragments.join(" | ") : "no additional pipeline context provided";
+}
+
 function buildQuestionFollowupIntro({ firstName, session, insight, intent, program, aiIntro }) {
   const topic = getIntentTopic(intent);
   const programName = safeText(program?.name);
@@ -383,7 +415,7 @@ function buildFollowupBullets({ session, viewerLevel, program, question, intent,
   ]).slice(0, 4);
 }
 
-async function tryAiVariation(prompt, fallback, maxWords = 50) {
+async function tryAiVariation(prompt, fallback, maxWords = 50, maxSubjectChars = null) {
   try {
     const raw = await askAI(prompt, 200);
     const clean = safeText(raw).replace(/```json|```/g, "").trim();
@@ -397,54 +429,79 @@ async function tryAiVariation(prompt, fallback, maxWords = 50) {
       return fallback;
     }
 
+    if (maxSubjectChars && subject.length > maxSubjectChars) {
+      return fallback;
+    }
+
     return { heading, intro, subject };
   } catch (_) {
     return fallback;
   }
 }
 
-async function getIntroContent(name, viewerLevel = "NO_ACTIVITY", email = "") {
+async function getIntroContent(name, viewerLevel = "NO_ACTIVITY", email = "", externalContext = {}) {
   const viewer = getViewerProfile(viewerLevel);
   const firstName = titleCase(name || "there").split(" ")[0];
   const seed = buildSeed([name, email, viewerLevel, "INTRO"]);
+  const contextSummary = summarizePipelineContext(externalContext);
+
+  const slot = externalContext.slot || {};
+  const blueprint = externalContext.blueprint || {};
+  const angleHint = safeText(slot.coreAngle || blueprint.contentDirection || blueprint.emotionalHook);
+
+  const subjectPool = [
+    `${firstName}, is your career on the growth track?`,
+    `The career move most people wait too long to make`,
+    `${firstName}, here's what career-focused learners are choosing`,
+    `A faster path to the role you actually want`,
+    `${firstName}, worth 2 minutes before your next career move`,
+    `Why ambitious professionals are choosing Charters Union`
+  ];
+
+  const headingPool = [
+    "Your Next Career Move, Simplified",
+    "Built For People Who Want More",
+    "A Smarter Way To Grow Your Career",
+    "Where Career Growth Actually Happens",
+    "The Program Ambitious Professionals Choose"
+  ];
+
+  const introPool = [
+    `${firstName}, most professionals stay in the same role for years simply because they never had a clear next step. **Charters Union of Business** gives you that step, with **industry-led programs** built around real career outcomes.`,
+    `${firstName}, the difference between staying where you are and moving up often comes down to one decision. **Charters Union of Business** offers **practical, placement-focused programs** designed to make that decision easy.`,
+    `${firstName}, if you've been thinking about the next step in your career, this is worth a quick look. **Charters Union of Business** combines **industry-relevant learning** with strong career outcomes.`,
+    `${firstName}, career growth rarely happens by waiting. **Charters Union of Business** is built for professionals who want a practical, outcome-driven path forward, starting with a short overview below.`
+  ];
 
   const fallback = {
-    subject: pickVariant([
-      `Discover career growth opportunities at Charters Union of Business`,
-      `${firstName}, a quick thought on your career path`,
-      `Introduction: Business & management programs at Charters Union`
-    ], seed),
-    heading: pickVariant([
-      "A Quick Program Overview",
-      "Programs Built for Career Growth",
-      "A Better Look at Our Programs"
-    ], seed),
-    intro: pickVariant([
-      `${firstName}, **Charters Union of Business** offers **industry-led programs** with clear career outcomes. I am sharing a short overview to help you compare the options quickly.`,
-      `${firstName}, **Charters Union of Business** is focused on **career growth** and practical learning. Below is a short overview with the main points students usually review first.`,
-      `${firstName}, if you are exploring business programs, **Charters Union of Business** offers a practical path with **placement-focused learning**. I have kept the overview short and easy to scan.`
-    ], seed)
+    subject: pickVariant(subjectPool, seed),
+    heading: pickVariant(headingPool, seed),
+    intro: pickVariant(introPool, seed)
   };
 
   const prompt = `
 You are Priya Sharma, an admissions counselor at Charters Union of Business.
-Write a catchy, highly engaging first outreach email to ${firstName} to spark their interest.
+Write a first outreach email to ${firstName} designed to maximize open rate and genuine interest.
 
 Return JSON only:
 {
-  "subject": "a catchy, click-worthy email subject line under 8 words, utilizing their name if natural",
-  "heading": "a short, hook-filled heading under 6 words",
-  "intro": "two or three conversational, value-focused sentences under 50 words total, emphasizing professional growth, career acceleration, and outcomes."
+  "subject": "an irresistible, curiosity-driven subject line, ideally 30-45 characters, under 8 words. Use personalization, a specific benefit, or a curiosity gap. Avoid spammy words (free, guarantee, act now, click here) and avoid ALL CAPS or excessive punctuation.",
+  "heading": "a short, hook-filled heading under 6 words that makes the reader want to keep reading",
+  "intro": "two or three conversational, high-value sentences under 50 words total that create genuine interest in career growth and outcomes without sounding like generic marketing copy."
 }
 
 Constraints:
-- Mention "Charters Union of Business" in the intro.
+- Mention "Charters Union of Business" in the intro (not necessarily the subject).
 - Tone: ${viewer.tone}
+- Sound like a real person wrote it, not a template. Avoid generic openers like "quick thought" or "I wanted to share".
+- Use the following campaign and pipeline context as the actual content brief: ${contextSummary}
+${angleHint ? `- This email should reflect the intended angle: "${angleHint}"` : ""}
+- Keep the subject and heading aligned with the provided subject line, title, angle, and campaign metadata when present.
 - No placeholders or template tags.
 - Do not invent any statistics or claims.
 `;
 
-  const ai = await tryAiVariation(prompt, fallback, 50);
+  const ai = await tryAiVariation(prompt, fallback, 50, 55);
 
   return {
     tag: "INTRO",
@@ -457,7 +514,7 @@ Constraints:
   };
 }
 
-async function getFollowupContent(name, course, viewerLevel = "NO_ACTIVITY", session = 1, question = null, email = "") {
+async function getFollowupContent(name, course, viewerLevel = "NO_ACTIVITY", session = 1, question = null, email = "", externalContext = {}) {
   const normalizedQuestion = cleanQuestion(question);
   const inferredProgram = findProgram(normalizedQuestion) || findProgram(course);
   const viewer = getViewerProfile(viewerLevel);
@@ -465,6 +522,7 @@ async function getFollowupContent(name, course, viewerLevel = "NO_ACTIVITY", ses
     ? String(await detectIntent(normalizedQuestion) || "OTHER").toUpperCase()
     : "OTHER";
   const seed = buildSeed([name, email, course, viewerLevel, session, normalizedQuestion]);
+  const contextSummary = summarizePipelineContext(externalContext);
   const firstName = titleCase(name || "there").split(" ")[0];
   const resolvedQuestion = resolveQuestionInsight(detectedIntent, inferredProgram, normalizedQuestion);
   const intent = resolvedQuestion.intent;
@@ -558,6 +616,8 @@ Context:
 - Question: ${normalizedQuestion || "none"}
 - Course/Program: ${inferredProgram?.name || course || "our programs"}
 - Tone: ${viewer.tone}
+- Pipeline and campaign brief: ${contextSummary}
+- Keep the subject, heading, and intro aligned with the actual frontend subject, title, angle, and metadata when provided.
 - Do not invent any statistics or claims.
 `;
 
