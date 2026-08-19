@@ -141,9 +141,42 @@ async function markEmailSent(lead) {
     lead.row._rawData[22] = "no";
     lead.row._rawData[23] = "yes";
     await lead.row.save();
+
+    // Also mark "Email Sent" (col N, index 13) in the CBA/DGM/TBM course tab
+    // for this lead (matched by phone) so the course tabs track email progress.
+    await markEmailSentInCourseTab(lead);
     console.log("✅ Email marked sent & engagement initialized →", lead.email);
   } catch (err) {
     console.log("Sheet markEmailSent error:", err.message);
+  }
+}
+
+/**
+ * Finds the lead's row in CBA/DGM/TBM course tabs (by phone) and sets
+ * "Email Sent" (col N / index 13) to "yes".
+ */
+async function markEmailSentInCourseTab(lead) {
+  try {
+    const phone = String(lead._rawData?.[3] || "").replace(/\D/g, "");
+    if (!phone) return;
+
+    await doc.loadInfo();
+    for (const tab of ["CBA", "DGM", "TBM"]) {
+      const sheet = doc.sheetsByTitle[tab];
+      if (!sheet) continue;
+      const rows = await sheet.getRows();
+      for (const row of rows) {
+        const rowPhone = String(row._rawData?.[3] || "").replace(/\D/g, "");
+        if (rowPhone === phone) {
+          row._rawData[13] = "yes"; // Email Sent
+          await row.save();
+          console.log(`   📧 Course tab ${tab}: Email Sent marked for ${phone}`);
+          return;
+        }
+      }
+    }
+  } catch (err) {
+    console.log("markEmailSentInCourseTab error:", err.message);
   }
 }
 
@@ -258,11 +291,183 @@ async function updateEmailEngagement(key, updates = {}) {
   }
 }
 
+/* ─── EMAIL MESSAGES TAB (content from content-agent approvals) ─── */
+const EMAIL_MSG_CACHE_TTL = 2 * 60 * 1000;
+let emailMsgCache = { at: 0, rows: null };
+
+async function loadEmailMessagesTab() {
+  await doc.loadInfo();
+  let sheet = doc.sheetsByTitle["Email Messages"];
+  if (!sheet) {
+    sheet = await doc.addSheet({
+      title: "Email Messages",
+      headerValues: ["Course", "Stage", "Day", "Slot", "Time", "Subject", "Content"],
+    });
+  }
+  return sheet;
+}
+
+/**
+ * Reads the "Email Messages" tab and resolves the best email content for a
+ * (course, stage, day, slot) combination. Returns { subject, content } or null.
+ */
+async function resolveEmailTemplate({ course = "", stage = "", day = 1, slot = 1 }) {
+  const now = Date.now();
+  if (!emailMsgCache.at || now - emailMsgCache.at > EMAIL_MSG_CACHE_TTL) {
+    try {
+      const sheet = await loadEmailMessagesTab();
+      const rows = await sheet.getRows();
+      emailMsgCache = {
+        at: now,
+        rows: rows.map((r) => {
+          const raw = r._rawData || [];
+          return {
+            course: String(raw[0] || "").trim(),
+            stage: String(raw[1] || "").trim(),
+            day: String(raw[2] || "").trim(),
+            slot: String(raw[3] || "").trim(),
+            time: String(raw[4] || "").trim(),
+            subject: String(raw[5] || "").trim(),
+            content: String(raw[6] || ""),
+          };
+        }).filter((r) => r.content && r.content.trim().length > 5),
+      };
+    } catch (err) {
+      console.log("Email Messages tab unavailable:", err.message);
+      return null;
+    }
+  }
+
+  const c = String(course || "").toLowerCase().trim();
+  const dayS = String(day);
+  const slotS = String(slot);
+  const stageS = String(stage || "").toLowerCase().trim();
+
+  const matches = (emailMsgCache.rows || []).filter((r) => {
+    const rc = String(r.course || "").toLowerCase().trim();
+    const rd = String(r.day || "").toLowerCase().trim();
+    const rs = String(r.slot || "").toLowerCase().trim();
+    const rStage = String(r.stage || "").toLowerCase().trim();
+
+    const courseOk =
+      rc === "all" ||
+      (c && c.includes(rc)) ||
+      (rc && String(course || "").toLowerCase().includes(rc));
+    if (!courseOk) return false;
+    if (!(rd === "all" || rd === dayS)) return false;
+    if (!(rs === "all" || rs === slotS)) return false;
+    if (stageS && rStage && rStage !== "all" && rStage !== stageS) return false;
+    return true;
+  });
+
+  if (!matches.length) return null;
+
+  // Most specific first
+  const specificity = (r) => {
+    let s = 0;
+    if (String(r.course || "").toLowerCase() !== "all") s += 4;
+    if (String(r.stage || "").toLowerCase() !== "" && String(r.stage || "").toLowerCase() !== "all") s += 2;
+    if (String(r.day || "").toLowerCase() !== "all") s += 2;
+    if (String(r.slot || "").toLowerCase() !== "all") s += 1;
+    return s;
+  };
+  matches.sort((a, b) => specificity(b) - specificity(a));
+  const best = matches[0];
+
+  return {
+    subject: best.subject,
+    content: best.content,
+    time: best.time || (Number(slot) === 2 ? "18:00" : "10:00"),
+  };
+}
+
+function invalidateEmailMsgCache() {
+  emailMsgCache = { at: 0, rows: null };
+}
+
+/* ─── COURSE-TAB LEADS (CBA/DGM/TBM) — same source as WhatsApp bot ─── */
+// Header: User ID|Name|Email|Phone|Course|Stage|Day|Slot|Status|
+//         Messages Sent|Last Sent At|Added By|Sent Today|Email Sent
+const COURSE_COL = {
+  ID: 0, NAME: 1, EMAIL: 2, PHONE: 3, COURSE: 4, STAGE: 5, DAY: 6, SLOT: 7,
+  STATUS: 8, MSG_SENT: 9, LAST_SENT_AT: 10, ADDED_BY: 11, SENT_TODAY: 12, EMAIL_SENT: 13,
+};
+
+function isDividerRow(row) {
+  const name = String(row?._rawData?.[1] || "").trim();
+  const phone = String(row?._rawData?.[3] || "").trim();
+  return name.startsWith("—") || name.startsWith("-") || name.startsWith("=") || (!name && !phone);
+}
+
+/**
+ * Reads active leads from a course tab (skip done/opt_out/not_exist/invalid email).
+ */
+async function getCourseEmailLeads(tabName) {
+  const d = await doc.loadInfo();
+  const sheet = d.sheetsByTitle[tabName];
+  if (!sheet) return [];
+
+  const rows = await sheet.getRows();
+  return rows
+    .filter((r) => !isDividerRow(r))
+    .map((row) => {
+      const raw = row._rawData || [];
+      return {
+        row,
+        tab: tabName,
+        name: String(raw[COURSE_COL.NAME] || ""),
+        email: String(raw[COURSE_COL.EMAIL] || "").toLowerCase().trim(),
+        phone: String(raw[COURSE_COL.PHONE] || ""),
+        course: String(raw[COURSE_COL.COURSE] || ""),
+        stage: String(raw[COURSE_COL.STAGE] || ""),
+        day: String(raw[COURSE_COL.DAY] || ""),
+        slot: String(raw[COURSE_COL.SLOT] || ""),
+        status: String(raw[COURSE_COL.STATUS] || ""),
+        messagesSent: Number(raw[COURSE_COL.MSG_SENT] || 0),
+        emailSent: Number(raw[COURSE_COL.EMAIL_SENT] || 0),
+        lastSentAt: String(raw[COURSE_COL.LAST_SENT_AT] || ""),
+        sentToday: Number(raw[COURSE_COL.SENT_TODAY] || 0),
+      };
+    })
+    .filter((l) => {
+      const stage = String(l.stage || "").toLowerCase().trim();
+      const status = String(l.status || "").toLowerCase().trim();
+      if (stage === "done" || status === "done") return false;
+      if (status === "opt_out" || status === "not_exist") return false;
+      if (!l.email || !l.email.includes("@")) return false;
+      return true;
+    });
+}
+
+/**
+ * Writes email progress back to a course-tab lead row after sending.
+ */
+async function updateEmailLeadProgress(lead, updates) {
+  try {
+    if (!lead?.row) return;
+    const raw = lead.row._rawData;
+    if (updates.stage !== undefined) raw[COURSE_COL.STAGE] = updates.stage;
+    if (updates.day !== undefined) raw[COURSE_COL.DAY] = String(updates.day);
+    if (updates.slot !== undefined) raw[COURSE_COL.SLOT] = String(updates.slot);
+    if (updates.status !== undefined) raw[COURSE_COL.STATUS] = updates.status;
+    if (updates.emailSent !== undefined) raw[COURSE_COL.EMAIL_SENT] = String(updates.emailSent);
+    if (updates.sentToday !== undefined) raw[COURSE_COL.SENT_TODAY] = String(updates.sentToday);
+    if (updates.lastSentAt !== undefined) raw[COURSE_COL.LAST_SENT_AT] = String(updates.lastSentAt);
+    await lead.row.save();
+  } catch (err) {
+    console.log("updateEmailLeadProgress error:", err.message);
+  }
+}
+
 module.exports = {
   getNewEmailLeads,
   markEmailSent,
   addNewEmailLead,
   updateEmailScore,
   getViewerScore,
-  updateEmailEngagement
+  updateEmailEngagement,
+  resolveEmailTemplate,
+  invalidateEmailMsgCache,
+  getCourseEmailLeads,
+  updateEmailLeadProgress,
 };

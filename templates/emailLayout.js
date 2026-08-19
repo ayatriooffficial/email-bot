@@ -210,28 +210,66 @@ function buildBody(content, name, key, url) {
   return body;
 }
 
-async function renderIntroEmail(name, email, baseUrl, viewerLevel) {
+async function renderIntroEmail(name, email, baseUrl, viewerLevel, course = "", stage = "", day = 1, slot = 1) {
   const { getIntroContent } = require("../services/contentAgent");
+  const { resolveEmailTemplate } = require("../services/sheetServices");
 
   const key = String(email || "").replace(/[@.]/g, "_");
   const url = baseUrl || BASE_URL;
+
+  // Prefer content from the "Email Messages" tab (content-agent approvals)
+  try {
+    const tabContent = await resolveEmailTemplate({ course, stage, day, slot });
+    if (tabContent) {
+      const body = buildBody(
+        { intro: tabContent.content, bullets: [], stats: [] },
+        name,
+        key,
+        url
+      );
+      const html = emailLayout(tabContent.subject || "Program Information", body, key, true);
+      return { html, subject: tabContent.subject || "Program Information", source: "tab" };
+    }
+  } catch (err) {
+    console.log("Email tab content unavailable, using AI:", err.message);
+  }
+
   const content = await getIntroContent(name, viewerLevel, email);
   const body = buildBody(content, name, key, url);
 
   const html = emailLayout(content.heading || "Program Information", body, key, true);
-  return { html, subject: content.subject };
+  return { html, subject: content.subject, source: "ai" };
 }
 
-async function renderFollowupEmail(name, email, course, baseUrl, viewerLevel, session, question = null) {
+async function renderFollowupEmail(name, email, course, baseUrl, viewerLevel, session, question = null, stage = "", day = 1, slot = 1) {
   const { getFollowupContent } = require("../services/contentAgent");
+  const { resolveEmailTemplate } = require("../services/sheetServices");
 
   const key = String(email || "").replace(/[@.]/g, "_");
   const url = baseUrl || BASE_URL;
+
+  // Prefer content from the "Email Messages" tab
+  try {
+    const tabContent = await resolveEmailTemplate({ course, stage, day, slot });
+    if (tabContent) {
+      const body = buildBody(
+        { intro: tabContent.content, bullets: [], stats: [] },
+        name,
+        key,
+        url
+      );
+      const html = emailLayout(tabContent.subject || "Program Follow-up", body, key, true);
+      return { html, subject: tabContent.subject || "Program Follow-up", source: "tab" };
+    }
+  } catch (err) {
+    console.log("Email tab content unavailable, using AI:", err.message);
+  }
+
   const content = await getFollowupContent(name, course, viewerLevel, session, question, email);
   const body = buildBody(content, name, key, url);
 
   const html = emailLayout(content.heading || "Program Follow-up", body, key, true);
-  return { html, subject: content.subject };
+  return { html, subject: content.subject, source: "ai" };
 }
 
 async function renderReplyEmail(userMessage, userKey, intent, baseUrl, options = {}) {

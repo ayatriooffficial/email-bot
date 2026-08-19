@@ -5,7 +5,6 @@ const cors = require("cors");
 const app = express();
 const { connectDB } = require("./services/db");
 const tracker       = require("./services/emailTracker");
-const { sendBulk }  = require("./emailCampaign");
 const startReminder = require("./emailScheduler");
 const startInboundPoller = require("./services/inboundPoller");
 const {
@@ -292,13 +291,7 @@ async function startServer() {
   startInboundPoller();
   startReminder();
 
-  console.log("Starting email campaign...");
-  await sendBulk();
-
-  setInterval(async () => {
-    console.log("Checking new email leads...");
-    await sendBulk();
-  }, 180000);
+  console.log("Email campaign scheduler active — sends happen at slot times (3-stage × 2/day)");
 }
 
 /* ─── GRACEFUL SHUTDOWN ─── */

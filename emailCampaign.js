@@ -88,7 +88,16 @@ async function sendBulk() {
       const viewerLevel = getViewerLevel(viewerScore);
       console.log(`viewerScore for ${email}: ${viewerScore} → ${viewerLevel}`);
 
-      const emailData = await renderIntroEmail(name, email, BASE_URL, viewerLevel);
+      const emailData = await renderIntroEmail(
+        name,
+        email,
+        BASE_URL,
+        viewerLevel,
+        String(lead._rawData?.[4] || ""), // course from sheet col E
+        "Awareness",                        // Stage 1
+        1,                                  // Day 1
+        1                                   // Slot 1
+      );
       const html = emailData.html;
       const subject = emailData.subject || buildIntroSubject({ viewerLevel, name });
       const result = await mailer.sendEmail({

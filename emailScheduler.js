@@ -1,123 +1,255 @@
+require("dotenv").config();
+
 const cron = require("node-cron");
 const mailer = require("./mailer");
 const store = require("./services/emailStore");
-const tracker = require("./services/emailTracker");
+const {
+  getCourseEmailLeads,
+  updateEmailLeadProgress,
+  resolveEmailTemplate,
+} = require("./services/sheetServices");
 const { buildFollowupSubject } = require("./services/emailSubject");
-const { getViewerScore } = require("./services/sheetServices");
 const { renderFollowupEmail } = require("./templates/emailLayout");
 
 const BASE_URL = process.env.BASE_URL || "http://localhost:4000";
 
+const COURSE_TABS = ["CBA", "DGM", "TBM"];
+
 let reminderStarted = false;
+let isSendingReminders = false;
 
-function getViewerLevel(score) {
-  const value = Number(score || 0);
+const CONFIG = {
+  maxMessagesPerDay: Number(process.env.EMAIL_MAX_PER_DAY || 2), // 2 emails/day per lead
+  totalSessions: Number(process.env.EMAIL_TOTAL_SESSIONS || 6), // 3 days x 2 slots
+  globalDailyCap: Number(process.env.EMAIL_MAX_DAILY || 150),
+  minDelayMs: Number(process.env.EMAIL_SEND_INTERVAL_MS || 45000),
+  jitterMs: Number(process.env.EMAIL_SEND_INTERVAL_JITTER_MS || 20000),
+};
 
-  if (value >= 77) return "HOT";
-  if (value >= 34) return "WARM";
-  if (value >= 1) return "COLD";
-
-  return "NO_ACTIVITY";
+/* ─── TIME HELPERS ─── */
+function timeToMinutes(t) {
+  const [h, m] = String(t || "10:00").split(":").map(Number);
+  return (Number.isFinite(h) ? h : 10) * 60 + (Number.isFinite(m) ? m : 0);
 }
 
-function getTrackedCourse(user, status) {
-  if (status?.courseName) return status.courseName;
-  if (user?.courseExplicit && user?.course) return user.course;
-  return null;
+function currentMinutes() {
+  const d = new Date();
+  return d.getHours() * 60 + d.getMinutes();
+}
+
+function isSlotDue(slotTime) {
+  return currentMinutes() >= timeToMinutes(slotTime);
+}
+
+function isSameDay(ts1, ts2) {
+  const d1 = new Date(ts1);
+  const d2 = new Date(ts2);
+  return (
+    d1.getFullYear() === d2.getFullYear() &&
+    d1.getMonth() === d2.getMonth() &&
+    d1.getDate() === d2.getDate()
+  );
+}
+
+function randomDelay() {
+  const base = CONFIG.minDelayMs;
+  const jitter = CONFIG.jitterMs;
+  return Math.max(1000, base - jitter + Math.floor(Math.random() * jitter * 2));
+}
+
+function isValidEmail(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
+function stageLabel(num) {
+  const map = { 1: "Awareness", 2: "Engagement", 3: "Conversion" };
+  return map[num] || "";
+}
+
+let globalSentToday = 0;
+let lastGlobalResetDay = "";
+const sentTodayByEmail = new Map();
+let sentTodayDay = "";
+
+function resetDailyCounters() {
+  const today = new Date().toDateString();
+  if (today !== lastGlobalResetDay) {
+    globalSentToday = 0;
+    lastGlobalResetDay = today;
+  }
+  if (today !== sentTodayDay) {
+    sentTodayByEmail.clear();
+    sentTodayDay = today;
+  }
+}
+
+async function sendBulk() {
+  if (isSendingReminders) return;
+  isSendingReminders = true;
+  resetDailyCounters();
+
+  try {
+    const now = new Date();
+    console.log(`📧 Email campaign check ${now.toLocaleTimeString()}`);
+
+    // TEST MODE — restrict to one email
+    const testEmail = process.env.EMAIL_TEST_MODE === "true"
+      ? String(process.env.EMAIL_TEST_ADDRESS || "").toLowerCase().trim()
+      : "";
+
+    for (const tab of COURSE_TABS) {
+      let leads = [];
+      try {
+        leads = await getCourseEmailLeads(tab);
+      } catch (err) {
+        console.log(`  ${tab} email read failed:`, err.message);
+        continue;
+      }
+
+      if (testEmail) {
+        leads = leads.filter((l) => l.email === testEmail);
+        console.log(`  🧪 TEST ${tab}: ${leads.length} matching lead(s)`);
+      }
+
+      for (const lead of leads) {
+        if (globalSentToday >= CONFIG.globalDailyCap) {
+          console.log(`⏹️  Global email cap (${CONFIG.globalDailyCap}) reached — stopping.`);
+          isSendingReminders = false;
+          return;
+        }
+
+        if (!isValidEmail(lead.email)) {
+          console.log(`  ⚠️  ${lead.name || lead.phone}: invalid email "${lead.email}" — skip`);
+          continue;
+        }
+
+        const emailSent = Number(lead.emailSent || 0);
+        if (emailSent >= CONFIG.totalSessions) {
+          await updateEmailLeadProgress(lead, { stage: "done", status: "done" });
+          console.log(`  ✅ ${lead.name}: all ${CONFIG.totalSessions} emails done → done`);
+          continue;
+        }
+
+        // Day/slot from emailSent (mirrors WhatsApp): 0-1→D1, 2-3→D2, 4-5→D3
+        const day = Math.floor(emailSent / 2) + 1;
+        const slot = (emailSent % 2) + 1;
+        const stage = stageLabel(day);
+
+        // Resolve template from Email Messages tab
+        let template = null;
+        try {
+          template = await resolveEmailTemplate({
+            course: lead.course,
+            stage,
+            day,
+            slot,
+          });
+        } catch (err) {
+          console.log("   Email template resolve error:", err.message);
+        }
+
+        const slotTime = template?.time || (slot === 2 ? "18:00" : "10:00");
+
+        // Already sent this slot today?
+        const alreadySent =
+          Number(lead.day || 0) === day &&
+          Number(lead.slot || 0) === slot &&
+          lead.lastSentAt &&
+          isSameDay(Number(lead.lastSentAt), now);
+        if (alreadySent) {
+          console.log(`  ⏭️  ${lead.email}: day${day} slot${slot} already sent today`);
+          continue;
+        }
+
+        // Per-lead daily cap
+        const leadSentToday = sentTodayByEmail.get(lead.email) || 0;
+        if (leadSentToday >= CONFIG.maxMessagesPerDay) {
+          console.log(`  ⏳ ${lead.email}: daily email cap (2) reached`);
+          continue;
+        }
+
+        if (!isSlotDue(slotTime)) {
+          console.log(`  ⏳ ${lead.email}: day${day} slot${slot} not due yet (${slotTime})`);
+          continue;
+        }
+
+        /* ─── BUILD + SEND EMAIL ─── */
+        try {
+          const emailData = await renderFollowupEmail(
+            lead.name || "there",
+            lead.email,
+            lead.course || "",
+            BASE_URL,
+            "NO_ACTIVITY",
+            day,
+            null,
+            stage,
+            day,
+            slot
+          );
+
+          const subject = emailData.subject || buildFollowupSubject({
+            session: day,
+            viewerLevel: "NO_ACTIVITY",
+            question: null,
+            course: lead.course || "",
+          });
+
+          const result = await mailer.sendEmail({
+            to: lead.email,
+            subject,
+            html: emailData.html,
+          });
+
+          if (result.ok) {
+            const newCount = emailSent + 1;
+            const newStage = newCount >= CONFIG.totalSessions
+              ? "done"
+              : `day${Math.floor(newCount / 2) + 1}`;
+
+            await updateEmailLeadProgress(lead, {
+              stage: newStage,
+              day: String(day),
+              slot: String(slot),
+              status: newCount >= CONFIG.totalSessions ? "done" : "active",
+              emailSent: newCount,
+              sentToday: leadSentToday + 1,
+              lastSentAt: String(Date.now()),
+            });
+
+            sentTodayByEmail.set(lead.email, leadSentToday + 1);
+            globalSentToday += 1;
+            console.log(`  ✅ Email day${day} slot${slot} → ${lead.email} | ${newCount}/${CONFIG.totalSessions}`);
+
+            // Human-like delay
+            const wait = randomDelay();
+            console.log(`  ⏳ next email in ${Math.round(wait / 1000)}s`);
+            await new Promise((r) => setTimeout(r, wait));
+          } else {
+            console.log(`  ❌ Send failed: ${lead.email}`, result.error);
+          }
+        } catch (err) {
+          console.log(`  ❌ Email send error ${lead.email}:`, err.message);
+        }
+      }
+    }
+  } catch (err) {
+    console.log("Email campaign error:", err.message);
+  } finally {
+    isSendingReminders = false;
+  }
 }
 
 function startReminder() {
   if (reminderStarted) return;
   reminderStarted = true;
 
-  cron.schedule("* * * * *", async () => {
-    const users = await store.getStore();
-    const now = Date.now();
-
-    for (const key in users) {
-      const user = users[key];
-      const session = Number(user.session);
-
-      if (![1, 2, 3].includes(session)) {
-        await store.deleteUser(key);
-        continue;
-      }
-
-      if (user.optOut) continue;
-
-      const email = user.email;
-      const status = await tracker.getStatus(key) || {};
-      const opened = status.opened || false;
-      const question = status.lastQuestion || null;
-      const course = getTrackedCourse(user, status) || "our business programs";
-      const name = user.name || "there";
-      const lastTime = user.lastInteraction || user.lastSent || 0;
-      const diff = now - lastTime;
-      const waitTime = opened ? 60 * 1000 : 3 * 60 * 1000;
-
-      if (diff < waitTime) continue;
-
-      let viewerScore = 0;
-      try {
-        viewerScore = await getViewerScore(email);
-      } catch (_) {}
-
-      const viewerLevel = getViewerLevel(viewerScore);
-
-      console.log(`\n${email} | viewerScore:${viewerScore} | level:${viewerLevel} | replied:${!!question}`);
-
-      if (session === 1 || session === 2 || session === 3) {
-        const emailData = await renderFollowupEmail(
-          name,
-          email,
-          course,
-          BASE_URL,
-          viewerLevel,
-          session,
-          question
-        );
-
-        const html = emailData.html;
-        const subject = emailData.subject || buildFollowupSubject({
-          session,
-          viewerLevel,
-          question,
-          course
-        });
-
-        const userData = await store.getUser(key) || {};
-        const result = await mailer.sendEmail({
-          to: email,
-          subject,
-          html,
-          inReplyTo: userData.messageId || undefined,
-          references: userData.messageId || undefined
-        });
-
-        if (result.ok) {
-          await tracker.completeSession(key);
-
-          if (session >= 3) {
-            await store.deleteUser(key);
-            console.log(`Final session sent -> ${email} | level:${viewerLevel}`);
-          } else {
-            await store.updateUser(key, {
-              session: session + 1,
-              lastSent: now
-            });
-
-            console.log(`Session ${session + 1} sent -> ${email} | level:${viewerLevel}`);
-          }
-        }
-      } else {
-        await tracker.completeSession(key);
-        await store.deleteUser(key);
-        console.log(`All sessions complete -> ${email}`);
-      }
-    }
+  cron.schedule("* * * * *", () => {
+    void sendBulk();
   });
 
-  console.log("Email reminder scheduler started");
+  console.log("⏰ Email scheduler started — 3-stage × 2/day (Awareness → Engagement → Conversion)");
 }
 
 module.exports = startReminder;
+module.exports.sendBulk = sendBulk;
