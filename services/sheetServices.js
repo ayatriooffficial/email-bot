@@ -403,8 +403,8 @@ function isDividerRow(row) {
  * Reads active leads from a course tab (skip done/opt_out/not_exist/invalid email).
  */
 async function getCourseEmailLeads(tabName) {
-  const d = await doc.loadInfo();
-  const sheet = d.sheetsByTitle[tabName];
+  await doc.loadInfo();
+  const sheet = doc.sheetsByTitle[tabName];
   if (!sheet) return [];
 
   const rows = await sheet.getRows();

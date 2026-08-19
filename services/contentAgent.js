@@ -445,6 +445,16 @@ async function getIntroContent(name, viewerLevel = "NO_ACTIVITY", email = "", ex
   const seed = buildSeed([name, email, viewerLevel, "INTRO"]);
   const contextSummary = summarizePipelineContext(externalContext);
 
+  // LIVE website data (real programs/fees/placements/testimonials)
+  let websiteContextText = "";
+  try {
+    const { getWebsiteContext } = require("./websiteContext");
+    const website = await getWebsiteContext();
+    websiteContextText = website?.context
+      ? `\n=== LIVE WEBSITE DATA (Charters Union) — USE THIS AS THE PRIMARY SOURCE OF TRUTH ===\n${website.context}\n`
+      : "";
+  } catch (_) {}
+
   const slot = externalContext.slot || {};
   const blueprint = externalContext.blueprint || {};
   const angleHint = safeText(slot.coreAngle || blueprint.contentDirection || blueprint.emotionalHook);
@@ -473,10 +483,17 @@ async function getIntroContent(name, viewerLevel = "NO_ACTIVITY", email = "", ex
     `${firstName}, career growth rarely happens by waiting. **Charters Union of Business** is built for professionals who want a practical, outcome-driven path forward, starting with a short overview below.`
   ];
 
+  // Slot-aware fallback: prefer the approved subject/title from the calendar
+  // so even when AI fails, each email is about ITS OWN approved topic.
+  const approvedSubject = safeText(slot.subjectLine || slot.title || "");
+  const approvedAngle = safeText(slot.coreAngle || blueprint.contentDirection || blueprint.emotionalHook);
+
   const fallback = {
-    subject: pickVariant(subjectPool, seed),
-    heading: pickVariant(headingPool, seed),
-    intro: pickVariant(introPool, seed)
+    subject: approvedSubject || pickVariant(subjectPool, seed),
+    heading: approvedSubject ? titleCase(approvedSubject).split(":")[0].split("—")[0].trim() : pickVariant(headingPool, seed),
+    intro: approvedAngle
+      ? `${firstName}, a quick note on "${approvedSubject || "your career next step"}": ${approvedAngle}`
+      : pickVariant(introPool, seed)
   };
 
   const prompt = `
@@ -492,6 +509,8 @@ Return JSON only:
 
 Constraints:
 - Mention "Charters Union of Business" in the intro (not necessarily the subject).
+- Ground every claim in the LIVE WEBSITE DATA below — use the real programs (CBA/DGM/TBM), their fees, durations, placements, faculty, and testimonials. Do NOT invent programs, stats, or claims.
+${websiteContextText}
 - Tone: ${viewer.tone}
 - Sound like a real person wrote it, not a template. Avoid generic openers like "quick thought" or "I wanted to share".
 - Use the following campaign and pipeline context as the actual content brief: ${contextSummary}
@@ -524,11 +543,28 @@ async function getFollowupContent(name, course, viewerLevel = "NO_ACTIVITY", ses
   const seed = buildSeed([name, email, course, viewerLevel, session, normalizedQuestion]);
   const contextSummary = summarizePipelineContext(externalContext);
   const firstName = titleCase(name || "there").split(" ")[0];
+
+  // LIVE website data (real programs/fees/placements/testimonials)
+  let websiteContextText = "";
+  try {
+    const { getWebsiteContext } = require("./websiteContext");
+    const website = await getWebsiteContext();
+    websiteContextText = website?.context
+      ? `\n=== LIVE WEBSITE DATA (Charters Union) — USE THIS AS THE PRIMARY SOURCE OF TRUTH ===\n${website.context}\n`
+      : "";
+  } catch (_) {}
+
   const resolvedQuestion = resolveQuestionInsight(detectedIntent, inferredProgram, normalizedQuestion);
   const intent = resolvedQuestion.intent;
   const insight = resolvedQuestion.insight;
 
   let fallback;
+
+  // Slot-aware override: if the calendar gave us an approved subject/title,
+  // prefer it so follow-ups stay on the slot's topic even when AI fails.
+  const followSlot = externalContext.slot || {};
+  const followSubject = safeText(followSlot.subjectLine || followSlot.title || "");
+  const followAngle = safeText(followSlot.coreAngle || "");
 
   if (normalizedQuestion) {
     fallback = {
@@ -599,6 +635,18 @@ async function getFollowupContent(name, course, viewerLevel = "NO_ACTIVITY", ses
     };
   }
 
+  // Slot-aware fallback wins: approved subject/angle from the calendar
+  // keeps the follow-up on-topic even when AI fails.
+  if (followSubject) {
+    fallback.subject = followSubject;
+    if (!normalizedQuestion) {
+      fallback.heading = titleCase(followSubject).split(":")[0].split("—")[0].trim();
+      fallback.intro = followAngle
+        ? `${firstName}, a quick follow-up on "${followSubject}": ${followAngle}`
+        : `${firstName}, a quick follow-up on "${followSubject}" from Charters Union of Business.`;
+    }
+  }
+
   const prompt = `
 You are Priya Sharma, Admissions Counselor at Charters Union of Business.
 Write a catchy, highly engaging follow-up email to ${firstName}.
@@ -616,6 +664,8 @@ Context:
 - Question: ${normalizedQuestion || "none"}
 - Course/Program: ${inferredProgram?.name || course || "our programs"}
 - Tone: ${viewer.tone}
+- Ground every claim in the LIVE WEBSITE DATA below — use the real programs (CBA/DGM/TBM), their fees, durations, placements, faculty, and testimonials. Do NOT invent programs, stats, or claims.
+${websiteContextText}
 - Pipeline and campaign brief: ${contextSummary}
 - Keep the subject, heading, and intro aligned with the actual frontend subject, title, angle, and metadata when provided.
 - Do not invent any statistics or claims.
