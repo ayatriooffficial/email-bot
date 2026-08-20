@@ -9,7 +9,6 @@ const GROQ_KEY = process.env.GROQ_API_KEY;
    Order: gpt-oss-20b (freshest quota, most stable for plain text)
           → gpt-oss-120b (better quality, second)
           → qwen (last resort, NO json flag — it rejects it)
-   Delay between model switches keeps us under the per-minute cap.
 ───────────────────────────────────────── */
 let reqCount   = 0;
 let windowStart = Date.now();
@@ -24,7 +23,6 @@ const MODEL_ORDER = [
 function isRateLimited() {
   const now = Date.now();
   if (now - windowStart > 60000) {
-    // New minute window — reset
     reqCount    = 0;
     windowStart = now;
   }
@@ -38,13 +36,17 @@ function isRateLimited() {
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function askAI(prompt, maxTokens = 500) {
-  if (!GROQ_KEY) return null;
+/**
+ * Groq-only leg (used as the LAST provider in the router).
+ * Throws when ALL Groq models fail (router catches and moves on).
+ */
+async function askGroq(prompt, maxTokens = 500, json = false) {
+  if (!GROQ_KEY) throw new Error("GROQ_API_KEY not set");
+  if (isRateLimited()) throw new Error("Groq rate limit guard hit");
 
-  // Rate limit guard — return null so fallback static content is used
-  if (isRateLimited()) return null;
+  // NOTE: we NEVER send response_format to Groq — gpt-oss models return 400
+  // (json_validate_failed) on that flag. Callers parse JSON from the text.
 
-  // Try each model in order; on failure wait ~1.5s and try the next.
   for (let i = 0; i < MODEL_ORDER.length; i++) {
     const model = MODEL_ORDER[i];
     try {
@@ -54,14 +56,14 @@ async function askAI(prompt, maxTokens = 500) {
           model,
           messages   : [{ role: "user", content: prompt }],
           max_tokens : maxTokens,
-          temperature: 0.7
+          temperature: 0.7,
         },
         {
           headers : {
             Authorization : `Bearer ${GROQ_KEY}`,
             "Content-Type": "application/json"
           },
-          timeout: 30000  // 30s timeout — allow generation to complete
+          timeout: 30000
         }
       );
       const text = res.data.choices[0].message.content.trim();
@@ -70,18 +72,38 @@ async function askAI(prompt, maxTokens = 500) {
         return text;
       }
     } catch (err) {
-      // 429 = rate limited by Groq
       if (err.response?.status === 429) {
         console.warn(`⚠️  Groq 429 on ${model} — trying next model`);
       } else {
         console.warn(`⚠️  Groq error on ${model}: ${err.message} — trying next model`);
       }
     }
-    if (i < MODEL_ORDER.length - 1) await delay(1500); // cooldown between models
+    if (i < MODEL_ORDER.length - 1) await delay(1500);
   }
 
-  console.warn("⚠️  All Groq models failed — using fallback");
-  return null;
+  throw new Error("All Groq models failed");
+}
+
+/**
+ * askAI — multi-provider for EMAIL content: NVIDIA → OpenRouter → Groq.
+ * NO Gemini — Gemini is Phase-1 only (research/calendar), not content.
+ * NO fallback: throws when all fail so callers surface GENERATION FAILED.
+ */
+async function askAI(prompt, maxTokens = 500, options = {}) {
+  const { generateBest } = require("./providerRouter");
+  return generateBest("", prompt, {
+    temperature: options.temperature ?? 0.7,
+    maxTokens,
+    json: options.json === true,
+    caller: options.caller || "email",
+    order: ["NVIDIA", "Groq", "OpenRouter", "NVIDIA-GptOss", "OpenRouter-Nemotron"],
+    nvidiaModel: options.nvidiaModel || "minimaxai/minimax-m3",
+    nvidiaGptOssModel: options.nvidiaGptOssModel || "openai/gpt-oss-120b",
+    openRouterModel: options.openRouterModel || "google/gemma-4-26b-a4b-it:free",
+    openRouterNemotronModel: options.openRouterNemotronModel || "nvidia/nemotron-3-ultra-550b-a55b:free",
+    groqModel: options.groqModel || "openai/gpt-oss-120b",
+  });
 }
 
 module.exports = askAI;
+module.exports.askGroq = askGroq;

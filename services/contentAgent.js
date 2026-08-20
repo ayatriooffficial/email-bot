@@ -415,28 +415,60 @@ function buildFollowupBullets({ session, viewerLevel, program, question, intent,
   ]).slice(0, 4);
 }
 
-async function tryAiVariation(prompt, fallback, maxWords = 50, maxSubjectChars = null) {
-  try {
-    const raw = await askAI(prompt, 200);
-    const clean = safeText(raw).replace(/```json|```/g, "").trim();
-    const parsed = JSON.parse(clean);
+async function tryAiVariation(prompt, fallback, maxWords = 50, maxSubjectChars = null, caller = "email") {
+  // NO hardcoded fallback — if AI fails, throw so the caller marks the
+  // slot GENERATION FAILED visibly instead of sending canned content.
+  console.log(`  [EmailContent] 🚀 Generating ${caller} content via provider router...`);
 
-    const heading = safeText(parsed.heading) || fallback.heading;
-    const subject = safeText(parsed.subject) || fallback.subject;
+  let lastErr = null;
+  // Retry the whole chain up to 2x — a provider that returns <think>/garbage
+  // on attempt 1 often gives clean JSON on attempt 2 (different provider).
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const raw = await askAI(prompt, 600, { json: true, temperature: 0.7, caller });
+    // Strip <think>...</think> reasoning blocks + anything before the first {
+    let clean = safeText(raw)
+      .replace(/<think>[\s\S]*?<\/think>/g, "")
+      .replace(/<think>[\s\S]*/g, "")
+      .replace(/```json|```/g, "")
+      .trim();
+    const firstBrace = clean.indexOf("{");
+    if (firstBrace > 0) clean = clean.slice(firstBrace);
+
+    let parsed;
+    try {
+      parsed = JSON.parse(clean);
+    } catch (e) {
+      lastErr = e;
+      console.warn(`  [EmailContent] ⚠️ ${caller} — attempt ${attempt}: JSON parse failed (${e.message}). Raw:`, raw.slice(0, 120));
+      if (attempt === 2) {
+        console.error(`  [EmailContent] ❌ ${caller} — both attempts failed. Last raw:`, raw.slice(0, 400));
+        throw new Error(`Email AI returned invalid JSON: ${e.message}`);
+      }
+      continue; // retry chain
+    }
+
+    const heading = safeText(parsed.heading);
+    const subject = safeText(parsed.subject);
     const intro = compactIntro(parsed.intro);
 
-    if (!intro || intro.split(/\s+/).length > maxWords) {
-      return fallback;
+    if (!intro || !subject || !heading || intro.split(/\s+/).length > maxWords) {
+      lastErr = new Error("Email AI returned incomplete content");
+      console.warn(`  [EmailContent] ⚠️ ${caller} — attempt ${attempt}: incomplete content — retrying...`);
+      if (attempt === 2) throw lastErr;
+      continue;
     }
 
     if (maxSubjectChars && subject.length > maxSubjectChars) {
-      return fallback;
+      lastErr = new Error("Email AI subject too long");
+      if (attempt === 2) throw lastErr;
+      continue;
     }
 
+    console.log(`  [EmailContent] ✅ ${caller} content ready — subject: "${subject.slice(0, 60)}"`);
     return { heading, intro, subject };
-  } catch (_) {
-    return fallback;
   }
+
+  throw lastErr || new Error(`Email AI generation failed for ${caller}`);
 }
 
 async function getIntroContent(name, viewerLevel = "NO_ACTIVITY", email = "", externalContext = {}) {
@@ -500,27 +532,31 @@ async function getIntroContent(name, viewerLevel = "NO_ACTIVITY", email = "", ex
 You are Priya Sharma, an admissions counselor at Charters Union of Business.
 Write a first outreach email to ${firstName} designed to maximize open rate and genuine interest.
 
+${approvedSubject ? `
+*** MANDATORY: THE APPROVED SUBJECT BELOW IS LAW ***
+You MUST use the approved subject line VERBATIM as the email subject. Do NOT invent, rephrase, or drift to a different topic. Write the email BODY around this exact subject and angle. The subject is: "${approvedSubject}"
+The approved angle/topic is: "${approvedAngle}"` : ""}
+
 Return JSON only:
 {
-  "subject": "an irresistible, curiosity-driven subject line, ideally 30-45 characters, under 8 words. Use personalization, a specific benefit, or a curiosity gap. Avoid spammy words (free, guarantee, act now, click here) and avoid ALL CAPS or excessive punctuation.",
-  "heading": "a short, hook-filled heading under 6 words that makes the reader want to keep reading",
-  "intro": "two or three conversational, high-value sentences under 50 words total that create genuine interest in career growth and outcomes without sounding like generic marketing copy."
+  "subject": ${approvedSubject ? '"EXACTLY the approved subject line above, verbatim, no changes"' : '"an irresistible, curiosity-driven subject line, ideally 30-45 characters, under 8 words. Use personalization, a specific benefit, or a curiosity gap. Avoid spammy words (free, guarantee, act now, click here) and avoid ALL CAPS or excessive punctuation."'},
+  "heading": "a short, hook-filled heading under 6 words that matches the subject",
+  "intro": "two or three conversational, high-value sentences under 50 words total that open the topic and create genuine interest"
 }
 
 Constraints:
+${approvedSubject ? `- The "subject" field MUST equal "${approvedSubject}" exactly. No deviations.` : ""}
 - Mention "Charters Union of Business" in the intro (not necessarily the subject).
 - Ground every claim in the LIVE WEBSITE DATA below — use the real programs (CBA/DGM/TBM), their fees, durations, placements, faculty, and testimonials. Do NOT invent programs, stats, or claims.
 ${websiteContextText}
 - Tone: ${viewer.tone}
 - Sound like a real person wrote it, not a template. Avoid generic openers like "quick thought" or "I wanted to share".
 - Use the following campaign and pipeline context as the actual content brief: ${contextSummary}
-${angleHint ? `- This email should reflect the intended angle: "${angleHint}"` : ""}
-- Keep the subject and heading aligned with the provided subject line, title, angle, and campaign metadata when present.
 - No placeholders or template tags.
 - Do not invent any statistics or claims.
 `;
 
-  const ai = await tryAiVariation(prompt, fallback, 50, 55);
+  const ai = await tryAiVariation(prompt, fallback, 50, approvedSubject ? null : 55, "intro-email");
 
   return {
     tag: "INTRO",
@@ -635,27 +671,21 @@ async function getFollowupContent(name, course, viewerLevel = "NO_ACTIVITY", ses
     };
   }
 
-  // Slot-aware fallback wins: approved subject/angle from the calendar
-  // keeps the follow-up on-topic even when AI fails.
-  if (followSubject) {
-    fallback.subject = followSubject;
-    if (!normalizedQuestion) {
-      fallback.heading = titleCase(followSubject).split(":")[0].split("—")[0].trim();
-      fallback.intro = followAngle
-        ? `${firstName}, a quick follow-up on "${followSubject}": ${followAngle}`
-        : `${firstName}, a quick follow-up on "${followSubject}" from Charters Union of Business.`;
-    }
-  }
-
   const prompt = `
 You are Priya Sharma, Admissions Counselor at Charters Union of Business.
 Write a catchy, highly engaging follow-up email to ${firstName}.
 
+${followSubject ? `
+*** MANDATORY: THE APPROVED SUBJECT BELOW IS LAW ***
+You MUST use the approved subject line VERBATIM as the email subject. Do NOT invent, rephrase, or drift to a different topic. Write the email BODY around this exact subject and angle.
+Approved subject: "${followSubject}"
+Approved angle/topic: "${followAngle}"` : ""}
+
 Return JSON only:
 {
-  "subject": "a catchy, click-worthy email subject line under 8 words, utilizing their name if natural",
-  "heading": "a short, hook-filled heading under 6 words",
-  "intro": "two or three conversational, value-focused sentences under 50 words total, answering their question or highlighting program value."
+  "subject": ${followSubject ? '"EXACTLY the approved subject line above, verbatim, no changes"' : '"a catchy, click-worthy email subject line under 8 words, utilizing their name if natural"'},
+  "heading": "a short, hook-filled heading under 6 words that matches the subject",
+  "intro": "two or three conversational, value-focused sentences under 50 words total, opening the topic and highlighting program value."
 }
 
 Context:
@@ -667,20 +697,18 @@ Context:
 - Ground every claim in the LIVE WEBSITE DATA below — use the real programs (CBA/DGM/TBM), their fees, durations, placements, faculty, and testimonials. Do NOT invent programs, stats, or claims.
 ${websiteContextText}
 - Pipeline and campaign brief: ${contextSummary}
-- Keep the subject, heading, and intro aligned with the actual frontend subject, title, angle, and metadata when provided.
+${followSubject ? `- The "subject" field MUST equal "${followSubject}" exactly. No deviations.` : ""}
 - Do not invent any statistics or claims.
 `;
 
-  const ai = await tryAiVariation(prompt, fallback, 50);
+  const ai = await tryAiVariation(prompt, fallback, 50, null, "followup-email");
 
   return {
     tag: normalizedQuestion ? "FOLLOWUP_QUESTION" : "FOLLOWUP",
     subject: ai.subject,
     heading: ai.heading,
     intro: normalizedQuestion
-      ? resolvedQuestion.usedFallback
-        ? fallback.intro
-        : buildQuestionFollowupIntro({
+      ? buildQuestionFollowupIntro({
           firstName,
           session,
           insight,
@@ -689,8 +717,8 @@ ${websiteContextText}
           aiIntro: ai.intro
         })
       : ai.intro,
-    stats: resolvedQuestion.usedFallback ? [] : getProgramStats(inferredProgram),
-    program: resolvedQuestion.usedFallback ? null : summarizeProgram(inferredProgram),
+    stats: getProgramStats(inferredProgram),
+    program: summarizeProgram(inferredProgram),
     bullets: buildFollowupBullets({
       session,
       viewerLevel,
@@ -739,14 +767,14 @@ Context:
 - Do not invent any statistics or claims.
 `;
 
-  const ai = await tryAiVariation(prompt, fallback, 34);
+  const ai = await tryAiVariation(prompt, fallback, 34, null, "reply-email");
 
   return {
     tag: `REPLY_${resolvedQuestion.intent}`,
     heading: ai.heading,
-    intro: resolvedQuestion.usedFallback ? fallback.intro : (insight.intro || ai.intro),
-    stats: resolvedQuestion.usedFallback ? [] : getProgramStats(program),
-    program: resolvedQuestion.usedFallback ? null : summarizeProgram(program),
+    intro: ai.intro,
+    stats: getProgramStats(program),
+    program: summarizeProgram(program),
     bullets: insight.bullets.slice(0, 4)
   };
 }
