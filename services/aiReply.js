@@ -85,8 +85,10 @@ async function askGroq(prompt, maxTokens = 500, json = false) {
 }
 
 /**
- * askAI — multi-provider for EMAIL content: NVIDIA → OpenRouter → Groq.
- * NO Gemini — Gemini is Phase-1 only (research/calendar), not content.
+ * askAI — multi-provider for EMAIL content.
+ * Gemini FIRST — it has the largest free quota (15 RPM / 250K TPM) and the
+ * most reliable native JSON mode; NVIDIA/OpenRouter/Groq are fallbacks so no
+ * single provider's rate limit kills a scheduled email.
  * NO fallback: throws when all fail so callers surface GENERATION FAILED.
  */
 async function askAI(prompt, maxTokens = 500, options = {}) {
@@ -96,7 +98,7 @@ async function askAI(prompt, maxTokens = 500, options = {}) {
     maxTokens,
     json: options.json === true,
     caller: options.caller || "email",
-    order: ["NVIDIA", "Groq", "OpenRouter", "NVIDIA-GptOss", "OpenRouter-Nemotron"],
+    order: ["Gemini", "Gemma", "NVIDIA-GptOss", "Groq", "OpenRouter", "OpenRouter-Nemotron"],
     nvidiaModel: options.nvidiaModel || "minimaxai/minimax-m3",
     nvidiaGptOssModel: options.nvidiaGptOssModel || "openai/gpt-oss-120b",
     openRouterModel: options.openRouterModel || "google/gemma-4-26b-a4b-it:free",

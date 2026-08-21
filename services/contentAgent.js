@@ -298,8 +298,16 @@ function summarizePipelineContext(context = {}) {
   const fragments = [
     persona?.profile ? `personaProfile: ${safeText(persona.profile)}` : "",
     persona?.goals?.length ? `personaGoals: ${JSON.stringify(persona.goals.slice(0, 5))}` : "",
+    persona?.characterSnapshot ? `personaCharacter: ${safeText(persona.characterSnapshot).slice(0, 300)}` : "",
+    persona?.fearOfInaction?.length ? `personaFearOfInaction: ${JSON.stringify(persona.fearOfInaction.slice(0, 4))}` : "",
+    persona?.objectionsBeforePurchase?.exactObjections?.length ? `personaObjections: ${JSON.stringify(persona.objectionsBeforePurchase.exactObjections.slice(0, 5))}` : "",
+    persona?.trustFactorsNeeded?.length ? `personaTrustFactors: ${JSON.stringify(persona.trustFactorsNeeded.slice(0, 5))}` : "",
+    persona?.messagingThatResonates?.length ? `personaMessaging: ${JSON.stringify(persona.messagingThatResonates.slice(0, 4))}` : "",
+    persona?.buyerVsUser?.dynamic ? `buyerVsUser: ${safeText(persona.buyerVsUser.dynamic)}` : "",
+    persona?.offerPositioning ? `offerPositioning: ${safeText(persona.offerPositioning)}` : "",
     research?.summary ? `researchSummary: ${safeText(research.summary)}` : "",
     research?.keyFindings?.length ? `researchFindings: ${JSON.stringify(research.keyFindings.slice(0, 5))}` : "",
+    research?.redditVoicePhrases?.length ? `researchVoice: ${JSON.stringify(research.redditVoicePhrases.slice(0, 4))}` : "",
     competitor?.summary ? `competitorSummary: ${safeText(competitor.summary)}` : "",
     competitor?.strengths?.length ? `competitorStrengths: ${JSON.stringify(competitor.strengths.slice(0, 5))}` : "",
     blueprint?.contentDirection ? `contentDirection: ${safeText(blueprint.contentDirection)}` : "",
@@ -311,12 +319,41 @@ function summarizePipelineContext(context = {}) {
     slot?.coreAngle ? `coreAngle: ${safeText(slot.coreAngle)}` : "",
     slot?.gapKeywords?.length ? `gapKeywords: ${JSON.stringify(slot.gapKeywords.slice(0, 8))}` : "",
     slot?.primaryKeyword ? `primaryKeyword: ${safeText(slot.primaryKeyword)}` : "",
+    slot?.funnelStage ? `funnelStage: ${safeText(slot.funnelStage)}` : "",
+    slot?.objective ? `slotObjective: ${safeText(slot.objective)}` : "",
+    slot?.course ? `course: ${safeText(slot.course)}` : "",
     calendar?.campaignName ? `campaignName: ${safeText(calendar.campaignName)}` : "",
     calendar?.audienceCategory ? `audienceCategory: ${safeText(calendar.audienceCategory)}` : "",
     calendar?.targetLocation ? `targetLocation: ${safeText(calendar.targetLocation)}` : ""
   ].filter(Boolean);
 
   return fragments.length ? fragments.join(" | ") : "no additional pipeline context provided";
+}
+
+/**
+ * Buyer-journey stage framework for email copy — mirrors the WhatsApp
+ * generator's stage frameworks so each email justifies its funnel stage.
+ */
+function emailStageFramework(funnelStage) {
+  const stage = funnelStage || "1_AWARENESS";
+  const frameworks = {
+    "1_AWARENESS": `EMAIL STAGE: Awareness (${stage})
+- Educate on the career problem/opportunity. NO enrollment push, NO pricing.
+- Open with the reader's exact pain in their own words.
+- End with a curiosity gap or a light 'worth a read' invitation.
+- Tone: empathetic mentor, informational.`,
+    "2_ENGAGEMENT": `EMAIL STAGE: Engagement (${stage})
+- Deliver proof: placements, faculty, ROI, testimonials (LIVE website data only).
+- Contrast before/after in one tight line.
+- INVITE A REPLY or a question at the end ('Want the breakdown? Just reply.').
+- Tone: credible, concrete, peer-to-peer.`,
+    "3_CONVERSION": `EMAIL STAGE: Conversion (${stage})
+- Drive action: upcoming batch, deadlines, seats, scholarship, EMI.
+- Remove friction: EMI, duration, application steps.
+- Clear single CTA: apply / talk to a counselor. Honest urgency — no fake scarcity.
+- Tone: confident, direct, helpful counselor.`,
+  };
+  return frameworks[stage] || frameworks["1_AWARENESS"];
 }
 
 function buildQuestionFollowupIntro({ firstName, session, insight, intent, program, aiIntro }) {
@@ -532,6 +569,8 @@ async function getIntroContent(name, viewerLevel = "NO_ACTIVITY", email = "", ex
 You are Priya Sharma, an admissions counselor at Charters Union of Business.
 Write a first outreach email to ${firstName} designed to maximize open rate and genuine interest.
 
+${emailStageFramework(slot.funnelStage)}
+
 ${approvedSubject ? `
 *** MANDATORY: THE APPROVED SUBJECT BELOW IS LAW ***
 You MUST use the approved subject line VERBATIM as the email subject. Do NOT invent, rephrase, or drift to a different topic. Write the email BODY around this exact subject and angle. The subject is: "${approvedSubject}"
@@ -552,6 +591,7 @@ ${websiteContextText}
 - Tone: ${viewer.tone}
 - Sound like a real person wrote it, not a template. Avoid generic openers like "quick thought" or "I wanted to share".
 - Use the following campaign and pipeline context as the actual content brief: ${contextSummary}
+- The email MUST follow the EMAIL STAGE framework above — never mix stages (Awareness must not push enrollment; Conversion must drive a clear CTA).
 - No placeholders or template tags.
 - Do not invent any statistics or claims.
 `;
@@ -675,6 +715,8 @@ async function getFollowupContent(name, course, viewerLevel = "NO_ACTIVITY", ses
 You are Priya Sharma, Admissions Counselor at Charters Union of Business.
 Write a catchy, highly engaging follow-up email to ${firstName}.
 
+${emailStageFramework(followSlot.funnelStage)}
+
 ${followSubject ? `
 *** MANDATORY: THE APPROVED SUBJECT BELOW IS LAW ***
 You MUST use the approved subject line VERBATIM as the email subject. Do NOT invent, rephrase, or drift to a different topic. Write the email BODY around this exact subject and angle.
@@ -697,6 +739,7 @@ Context:
 - Ground every claim in the LIVE WEBSITE DATA below — use the real programs (CBA/DGM/TBM), their fees, durations, placements, faculty, and testimonials. Do NOT invent programs, stats, or claims.
 ${websiteContextText}
 - Pipeline and campaign brief: ${contextSummary}
+- The email MUST follow the EMAIL STAGE framework above — never mix stages (Awareness must not push enrollment; Conversion must drive a clear CTA).
 ${followSubject ? `- The "subject" field MUST equal "${followSubject}" exactly. No deviations.` : ""}
 - Do not invent any statistics or claims.
 `;

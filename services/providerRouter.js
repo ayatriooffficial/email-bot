@@ -6,7 +6,7 @@
  */
 const axios = require("axios");
 
-async function callOpenAICompat({ endpoint, headers, body, label, timeout = 10000 }) {
+async function callOpenAICompat({ endpoint, headers, body, label, timeout = 25000 }) {
   const res = await axios.post(endpoint, body, { headers, timeout });
   const text = res.data?.choices?.[0]?.message?.content || "";
   if (!text.trim()) throw new Error(`${label} returned empty output`);
@@ -49,20 +49,26 @@ async function generateBest(systemPrompt, userPrompt, options = {}) {
       },
     },
     {
-      name: "NVIDIA",
-      model: () => options.nvidiaModel || "minimaxai/minimax-m3",
-      enabled: !!process.env.NVIDIA_API_KEY,
-      run: () => callOpenAICompat({
-        endpoint: "https://integrate.api.nvidia.com/v1/chat/completions",
-        headers: { Authorization: `Bearer ${process.env.NVIDIA_API_KEY}`, "Content-Type": "application/json" },
-        body: {
-          model: options.nvidiaModel || "minimaxai/minimax-m3",
-          messages: [{ role: "system", content: systemPrompt }, { role: "user", content: userPrompt }],
-          temperature, max_tokens: maxTokens,
-          ...(json ? { response_format: { type: "json_object" } } : {}),
-        },
-        label: `NVIDIA ${options.nvidiaModel || "minimax-m3"}`,
-      }),
+      name: "Gemma",
+      model: () => "gemma-4-31b-it",
+      enabled: !!process.env.GEMINI_API_KEY,
+      run: async () => {
+        const { GoogleGenAI } = require("@google/genai");
+        const client = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+        const resp = await client.models.generateContent({
+          model: "gemma-4-31b-it",
+          contents: userPrompt,
+          config: {
+            systemInstruction: systemPrompt,
+            temperature,
+            maxOutputTokens: maxTokens,
+            ...(json ? { responseMimeType: "application/json" } : {}),
+          },
+        });
+        const text = resp.text || "";
+        if (!text.trim()) throw new Error("Gemma empty output");
+        return text;
+      },
     },
     {
       name: "NVIDIA-GptOss",
@@ -99,6 +105,7 @@ async function generateBest(systemPrompt, userPrompt, options = {}) {
             temperature, max_tokens: maxTokens,
             // NOTE: no response_format — free OpenRouter models reject it.
           }),
+          signal: AbortSignal.timeout(25000),
         });
         if (!res.ok) throw new Error(`OpenRouter ${res.status}`);
         const data = await res.json();
@@ -125,6 +132,7 @@ async function generateBest(systemPrompt, userPrompt, options = {}) {
             messages: [{ role: "system", content: systemPrompt }, { role: "user", content: userPrompt }],
             temperature, max_tokens: maxTokens,
           }),
+          signal: AbortSignal.timeout(25000),
         });
         if (!res.ok) throw new Error(`OpenRouter-Nemotron ${res.status}`);
         const data = await res.json();
