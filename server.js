@@ -1,6 +1,7 @@
 require("dotenv").config();
 
 const express = require("express");
+const path = require("path");
 const cors = require("cors");
 const app = express();
 const { connectDB } = require("./services/db");
@@ -11,6 +12,8 @@ const {
   verifyConnection, closeTransporter,
   getDailyCount, isDailyLimitReached, getEffectiveLimit
 } = require("./mailer");
+
+app.use(express.static(path.join(__dirname, "public")));
 
 const allowedOrigins = [
   "http://localhost:3000",
@@ -143,6 +146,37 @@ app.get("/status", async (req, res) => {
     uptime       : process.uptime(),
     memoryMB     : Math.round(process.memoryUsage().heapUsed / 1024 / 1024)
   });
+});
+
+/* ─── SANDBOX TEST RUNNER ─── */
+const { runEmailSandboxCampaign, getSandboxStatus } = require("./services/sandboxRunner");
+
+app.get("/sandbox/run", async (req, res) => {
+  try {
+    const targetEmail = req.query.email || process.env.SANDBOX_EMAIL || "omshukla@chartersunion.com";
+    const course = req.query.course || process.env.SANDBOX_COURSE || "CBA";
+    const delaySec = Number(req.query.delay || process.env.SANDBOX_FAST_DELAY_SEC || 10);
+    const name = req.query.name || process.env.SANDBOX_NAME || "Candidate";
+
+    const result = await runEmailSandboxCampaign({
+      email: targetEmail,
+      course,
+      delaySec,
+      name,
+    });
+
+    res.json({
+      success: true,
+      message: `Email sandbox campaign initiated for ${targetEmail}.`,
+      details: result,
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get("/sandbox/status", (req, res) => {
+  res.json({ success: true, sandbox: getSandboxStatus() });
 });
 
 /* ─── UNSUBSCRIBE ─── */

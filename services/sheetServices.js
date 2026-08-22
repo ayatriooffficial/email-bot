@@ -257,35 +257,66 @@ async function getViewerScore(email) {
   return 0;
 }
 
-/* ─── UPDATE EMAIL ENGAGEMENT → V col (21), W col (22), X col (23) ─── */
+/* ─── UPDATE EMAIL ENGAGEMENT → V col (21), W col (22), X col (23) & Course Tabs (EMAIL_SEEN) ─── */
 async function updateEmailEngagement(key, updates = {}) {
   try {
-    const sheet = await loadSheet();
-    const rows = await sheet.getRows();
-    for (const row of rows) {
-      const rowEmail = String(row._rawData[2] || "").toLowerCase().replace(/[@.]/g, "_");
-      if (rowEmail === key) {
-        let changed = false;
-        if (updates.opened !== undefined) {
-          row._rawData[21] = updates.opened ? "yes" : "no";
-          changed = true;
+    const cleanKey = String(key || "").toLowerCase().trim();
+
+    // 1. Update main lead sheet
+    try {
+      const sheet = await loadSheet();
+      const rows = await sheet.getRows();
+      for (const row of rows) {
+        const rawEmail = String(row._rawData[2] || "").toLowerCase().trim();
+        const rowKey = rawEmail.replace(/[@.]/g, "_");
+        if (rowKey === cleanKey || rawEmail === cleanKey) {
+          let changed = false;
+          if (updates.opened !== undefined) {
+            row._rawData[21] = updates.opened ? "yes" : "no";
+            changed = true;
+          }
+          if (updates.replied !== undefined) {
+            row._rawData[22] = updates.replied ? "yes" : "no";
+            changed = true;
+          }
+          if (updates.neverEngaged !== undefined) {
+            row._rawData[23] = updates.neverEngaged ? "yes" : "no";
+            changed = true;
+          }
+          if (changed) {
+            await row.save();
+            console.log(`📊 Main sheet email engagement updated for ${key}:`, updates);
+          }
+          break;
         }
-        if (updates.replied !== undefined) {
-          row._rawData[22] = updates.replied ? "yes" : "no";
-          changed = true;
+      }
+    } catch (e) {
+      console.log("Main sheet engagement update notice:", e.message);
+    }
+
+    // 2. Update Course Tabs (CBA, DGM, TBM) EMAIL_SEEN column
+    const courseTabs = ["CBA", "DGM", "TBM"];
+    for (const tab of courseTabs) {
+      try {
+        const cSheet = doc.sheetsByTitle[tab];
+        if (!cSheet) continue;
+        const cRows = await cSheet.getRows();
+        for (const r of cRows) {
+          const rawEmail = String(r._rawData?.[COURSE_COL.EMAIL] || "").toLowerCase().trim();
+          const rKey = rawEmail.replace(/[@.]/g, "_");
+          if (rKey === cleanKey || rawEmail === cleanKey) {
+            if (updates.opened || updates.clicked) {
+              r._rawData[COURSE_COL.EMAIL_SEEN] = "yes";
+              await r.save();
+              console.log(`📊 [${tab}] Tab Email Seen updated to 'yes' for ${rawEmail}`);
+            }
+            break;
+          }
         }
-        if (updates.neverEngaged !== undefined) {
-          row._rawData[23] = updates.neverEngaged ? "yes" : "no";
-          changed = true;
-        }
-        if (changed) {
-          await row.save();
-          console.log(`📊 Email engagement updated for ${key}:`, updates);
-        }
-        return;
+      } catch (tabErr) {
+        console.log(`Course tab ${tab} email seen update error:`, tabErr.message);
       }
     }
-    console.log("Engagement row not found for:", key);
   } catch (err) {
     console.log("updateEmailEngagement error:", err.message);
   }
@@ -391,6 +422,7 @@ function invalidateEmailMsgCache() {
 const COURSE_COL = {
   ID: 0, NAME: 1, EMAIL: 2, PHONE: 3, COURSE: 4, STAGE: 5, DAY: 6, SLOT: 7,
   STATUS: 8, MSG_SENT: 9, LAST_SENT_AT: 10, ADDED_BY: 11, SENT_TODAY: 12, EMAIL_SENT: 13,
+  WA_SEEN: 14, EMAIL_SEEN: 15,
 };
 
 function isDividerRow(row) {
@@ -425,6 +457,8 @@ async function getCourseEmailLeads(tabName) {
         status: String(raw[COURSE_COL.STATUS] || ""),
         messagesSent: Number(raw[COURSE_COL.MSG_SENT] || 0),
         emailSent: Number(raw[COURSE_COL.EMAIL_SENT] || 0),
+        waSeen: String(raw[COURSE_COL.WA_SEEN] || ""),
+        emailSeen: String(raw[COURSE_COL.EMAIL_SEEN] || ""),
         lastSentAt: String(raw[COURSE_COL.LAST_SENT_AT] || ""),
         sentToday: Number(raw[COURSE_COL.SENT_TODAY] || 0),
       };
@@ -451,6 +485,8 @@ async function updateEmailLeadProgress(lead, updates) {
     if (updates.slot !== undefined) raw[COURSE_COL.SLOT] = String(updates.slot);
     if (updates.status !== undefined) raw[COURSE_COL.STATUS] = updates.status;
     if (updates.emailSent !== undefined) raw[COURSE_COL.EMAIL_SENT] = String(updates.emailSent);
+    if (updates.waSeen !== undefined) raw[COURSE_COL.WA_SEEN] = String(updates.waSeen);
+    if (updates.emailSeen !== undefined) raw[COURSE_COL.EMAIL_SEEN] = String(updates.emailSeen);
     if (updates.sentToday !== undefined) raw[COURSE_COL.SENT_TODAY] = String(updates.sentToday);
     if (updates.lastSentAt !== undefined) raw[COURSE_COL.LAST_SENT_AT] = String(updates.lastSentAt);
     await lead.row.save();

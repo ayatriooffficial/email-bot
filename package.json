@@ -6,7 +6,9 @@
   "scripts": {
     "start": "node server.js",
     "dev": "nodemon -e js server.js",
-    "haraka": "haraka -c ./haraka-config"
+    "haraka": "haraka -c ./haraka-config",
+    "sandbox": "node test/runSandboxEmail.js",
+    "test:layouts": "node test/testEmailLayouts.js"
   },
   "dependencies": {
     "@google/genai": "^2.18.0",

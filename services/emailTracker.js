@@ -195,6 +195,10 @@ async function trackClick(key) {
     saveLocal(localData);
   }
   console.log(`EMAIL CLICK: ${key} (total clicks: ${updates.clickCount})`);
+
+  updateEmailEngagement(key, { opened: true, clicked: true, neverEngaged: false }).catch(err => {
+    console.error("Failed to update email click in Google Sheet:", err.message);
+  });
 }
 
 async function trackCourseView(key, course) {

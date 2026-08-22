@@ -130,6 +130,9 @@ async function findUserByEmail(email) {
 }
 
 async function updateUser(key, data) {
+  const ownKey = toKey(process.env.GMAIL_USER || "");
+  if (key === ownKey) return;
+
   if (isEnabled()) {
     try {
       const db = getDb();

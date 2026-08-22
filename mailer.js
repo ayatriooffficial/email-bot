@@ -3,6 +3,7 @@ require("dotenv").config();
 const nodemailer = require("nodemailer");
 const crypto     = require("crypto");
 const fs         = require("fs");
+const path       = require("path");
 const { isEnabled, getDb } = require("./services/db");
 
 /* ═══════════════════════════════════════════════════════════
@@ -264,7 +265,10 @@ function sanitizeHeader(value) {
 }
 
 function isValidEmail(email) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || ""));
+  const str = String(email || "").toLowerCase().trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(str)) return false;
+  if (str.endsWith("@testmail.com") || str.endsWith("@test.com") || str.endsWith("@example.com")) return false;
+  return true;
 }
 
 /* ═══════════════════════════════════════════════════════════
@@ -290,7 +294,22 @@ function wait(ms) {
    SEND EMAIL
 ═══════════════════════════════════════════════════════════ */
 
-async function sendEmail({ to, subject, html, text, inReplyTo, references, isReply = false }) {
+async function sendEmail(opts, subjectArg, htmlArg) {
+  let to, subject, html, text, inReplyTo, references, isReply;
+  if (typeof opts === "string") {
+    to = opts;
+    subject = subjectArg;
+    html = htmlArg;
+    isReply = false;
+  } else if (opts && typeof opts === "object") {
+    to = opts.to;
+    subject = opts.subject;
+    html = opts.html;
+    text = opts.text;
+    inReplyTo = opts.inReplyTo;
+    references = opts.references;
+    isReply = !!opts.isReply;
+  }
 
   // Input validation
   if (!isValidEmail(to)) {
@@ -302,30 +321,34 @@ async function sendEmail({ to, subject, html, text, inReplyTo, references, isRep
   const safeTo      = sanitizeHeader(to);
   const safeSubject = sanitizeHeader(subject || "");
 
-  // Warm-up aware daily limit check
-  // Replies are exempt — user already replied, we must respond
-  const effectiveLimit = await getEffectiveLimit();
+  // Warm-up aware daily limit check (Sandbox mode bypasses warmup cap)
+  const isSandbox = process.env.SANDBOX === "true" || process.env.EMAIL_TEST_MODE === "true";
+  const effectiveLimit = isSandbox ? DAILY_LIMIT : await getEffectiveLimit();
   const dailyCount = await getDailyCount();
-  if (!isReply && dailyCount >= effectiveLimit) {
+  if (!isReply && !isSandbox && dailyCount >= effectiveLimit) {
     console.log(`⛔ Daily limit reached (${dailyCount}/${effectiveLimit}) — warmup day limit`);
     return { ok: false, error: "DAILY_LIMIT_REACHED" };
   }
 
-  const msgId        = `<${Date.now()}.${crypto.randomUUID()}@${DOMAIN}>`;
+  const senderEmail = process.env.GMAIL_USER || FROM_ADDRESS;
   const finalSubject = getNextSubject(safeSubject);
   const preheader    = getNextPreheader();
   const finalHtml    = injectPreheader(html, preheader);
 
-  const message = {
-    from    : `"${FROM_NAME}" <${FROM_ADDRESS}>`,
-    to      : safeTo,
-    replyTo : process.env.GMAIL_USER,
+  const logoPath = path.join(__dirname, "public", "unnamed.png");
+  const attachments = [];
+  if (fs.existsSync(logoPath)) {
+    attachments.push({
+      filename: "charters_logo.png",
+      content: fs.readFileSync(logoPath),
+      cid: "charters_logo"
+    });
+  }
 
-    // SMTP Envelope — bounces go to BOUNCE_ADDRESS separately
-    envelope: {
-      from: `<${BOUNCE_ADDRESS}>`,
-      to  : safeTo
-    },
+  const message = {
+    from    : `"${FROM_NAME}" <${senderEmail}>`,
+    to      : safeTo,
+    replyTo : senderEmail,
 
     ...(inReplyTo  && { inReplyTo }),
     ...(references && { references }),
@@ -333,22 +356,11 @@ async function sendEmail({ to, subject, html, text, inReplyTo, references, isRep
     subject  : finalSubject,
     html     : finalHtml,
     text     : text || stripHtml(html),
-    messageId: msgId,
     priority : "normal",
+    attachments,
 
-    disableFileAccess: true,
+    disableFileAccess: false,
     disableUrlAccess : true,
-
-    headers: {
-      // RFC 2369 compliant — Gmail shows unsubscribe button automatically
-      "List-Unsubscribe"     : `<${process.env.BASE_URL}/unsubscribe>, <mailto:${FROM_ADDRESS}?subject=unsubscribe>`,
-      "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
-      // list > bulk — spam filters trust more
-      "Precedence"           : "list",
-      "X-Mailer"             : false,
-      "X-Priority"           : "3",         // Normal priority — compatible with all clients
-      "X-Entity-Ref-ID"      : crypto.randomUUID() // Unique per email — prevents threading false positives
-    }
   };
 
   let lastErr;

@@ -85,6 +85,10 @@ function resetDailyCounters() {
 
 async function sendBulk() {
   if (isSendingReminders) return;
+  if (process.env.SANDBOX === "true") {
+    // In Sandbox mode, scheduled live runs are safely paused.
+    return;
+  }
   isSendingReminders = true;
   resetDailyCounters();
 
@@ -92,9 +96,10 @@ async function sendBulk() {
     const now = new Date();
     console.log(`📧 Email campaign check ${now.toLocaleTimeString()}`);
 
-    // TEST MODE — restrict to one email
-    const testEmail = process.env.EMAIL_TEST_MODE === "true"
-      ? String(process.env.EMAIL_TEST_ADDRESS || "").toLowerCase().trim()
+    // SANDBOX / TEST MODE — restrict strictly to SANDBOX_EMAIL
+    const isSandbox = process.env.SANDBOX === "true" || process.env.EMAIL_TEST_MODE === "true";
+    const sandboxEmail = isSandbox
+      ? String(process.env.SANDBOX_EMAIL || process.env.EMAIL_TEST_ADDRESS || "chartersunion@gmail.com").toLowerCase().trim()
       : "";
 
     for (const tab of COURSE_TABS) {
@@ -106,9 +111,9 @@ async function sendBulk() {
         continue;
       }
 
-      if (testEmail) {
-        leads = leads.filter((l) => l.email === testEmail);
-        console.log(`  🧪 TEST ${tab}: ${leads.length} matching lead(s)`);
+      if (sandboxEmail) {
+        leads = leads.filter((l) => String(l.email || "").toLowerCase().trim() === sandboxEmail);
+        console.log(`  🧪 SANDBOX ${tab}: ${leads.length} matching lead(s) for ${sandboxEmail}`);
       }
 
       for (const lead of leads) {
@@ -118,8 +123,9 @@ async function sendBulk() {
           return;
         }
 
-        if (!isValidEmail(lead.email)) {
-          console.log(`  ⚠️  ${lead.name || lead.phone}: invalid email "${lead.email}" — skip`);
+        const emailLower = String(lead.email || "").toLowerCase().trim();
+        if (!isValidEmail(emailLower) || emailLower.endsWith("@testmail.com") || emailLower.endsWith("@test.com") || emailLower.endsWith("@example.com")) {
+          console.log(`  ⚠️  ${lead.name || lead.phone}: invalid or test domain email "${lead.email}" — skip`);
           continue;
         }
 
@@ -173,32 +179,55 @@ async function sendBulk() {
           continue;
         }
 
-        /* ─── BUILD + SEND EMAIL ─── */
+        /* ─── BUILD + SEND DYNAMIC EMAIL ─── */
         try {
-          const emailData = await renderFollowupEmail(
-            lead.name || "there",
-            lead.email,
-            lead.course || "",
-            BASE_URL,
-            "NO_ACTIVITY",
-            day,
-            null,
-            stage,
-            day,
-            slot
-          );
+          const { renderDynamicEmail } = require("./templates/emailLayout");
+          const { getDb, isEnabled } = require("./services/db");
+          const key = String(lead.email || "").toLowerCase().replace(/[@.]/g, "_");
 
-          const subject = emailData.subject || buildFollowupSubject({
-            session: day,
-            viewerLevel: "NO_ACTIVITY",
-            question: null,
-            course: lead.course || "",
+          let dbCampaign = null;
+          if (isEnabled()) {
+            try {
+              const db = getDb();
+              const courseRegex = new RegExp(lead.course || "CBA", "i");
+              dbCampaign = await db.collection("emailcampaigns").findOne({
+                day,
+                slot,
+                $or: [
+                  { course: lead.course },
+                  { targetCourse: lead.course },
+                  { tag: courseRegex },
+                  { course: courseRegex }
+                ],
+                status: { $in: ["approved", "published"] }
+              });
+              if (!dbCampaign) {
+                dbCampaign = await db.collection("emailcampaigns").findOne({
+                  day,
+                  slot,
+                  status: { $in: ["approved", "published"] }
+                });
+              }
+            } catch (_) {}
+          }
+
+          const emailData = renderDynamicEmail({
+            name: lead.name || "there",
+            course: lead.course || "CBA",
+            day,
+            slot,
+            key,
+            baseUrl: BASE_URL,
+            campaign: dbCampaign,
           });
+
+          const subject = dbCampaign?.subject || template?.subject || emailData.subject;
+          const html = emailData.html;
 
           const result = await mailer.sendEmail({
             to: lead.email,
             subject,
-            html: emailData.html,
+            html,
           });
 
           if (result.ok) {

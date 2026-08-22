@@ -38,10 +38,22 @@ function isBounce(from, subject) {
 }
 
 function extractBouncedEmail(text) {
-  const match = text.match(/Final-Recipient:\s*rfc822;\s*([^\s]+)/i);
-  if (match) return match[1].toLowerCase().trim();
-  const match2 = text.match(/[\w.-]+@[\w.-]+\.[a-z]{2,}/gi);
-  if (match2?.length) return match2[0].toLowerCase();
+  const ownEmail = (process.env.GMAIL_USER || "").toLowerCase();
+  const match = text.match(/Final-Recipient:\s*rfc822;\s*([^\s;]+)/i);
+  if (match && match[1].toLowerCase().trim() !== ownEmail) {
+    return match[1].toLowerCase().trim();
+  }
+  const matchTo = text.match(/Your message to\s+([^\s]+@[^\s]+)/i);
+  if (matchTo && matchTo[1].toLowerCase().trim() !== ownEmail) {
+    return matchTo[1].toLowerCase().trim().replace(/[<>]/g, "");
+  }
+  const allEmails = text.match(/[\w.-]+@[\w.-]+\.[a-z]{2,}/gi) || [];
+  for (const em of allEmails) {
+    const clean = em.toLowerCase().trim();
+    if (clean !== ownEmail && !clean.includes("mailer-daemon") && !clean.includes("googlemail") && !clean.includes("google.com")) {
+      return clean;
+    }
+  }
   return null;
 }
 
