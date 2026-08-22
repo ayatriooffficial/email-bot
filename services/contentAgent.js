@@ -533,26 +533,21 @@ function buildDynamicStageEmailData({ slotKey = "", funnelStage = "", course = "
   if (stageNumber === 1) {
     return {
       format: "simulation",
+      subject: aiSubject || (isDGM ? "Degree took 3 yrs. Digital marketing interviews take 30 min" : "Degree took 3 yrs. Accounting interviews take 30 min"),
       heading: aiHeading || "Experience Careers Through Live Simulations",
-      intro: aiIntro || ("At Charters Union of Business, admissions are now open for the " + programName + ", bridging theory with hands-on practice."),
-      stats: [
-        { label: "HIGHEST CTC", value: isDGM ? "₹24.50 LPA" : "₹26.50 LPA" },
-        { label: "AVERAGE CTC", value: isDGM ? "₹8.50 LPA" : "₹10.20 LPA" },
-        { label: "PLACEMENT RATE", value: isDGM ? "92%" : "97.7%" },
-        { label: "RECRUITERS", value: "1500+" }
-      ],
+      intro: aiIntro || ("We are excited to announce that admissions are now open for the **" + programName + "**, where students bridge the 3-year college degree gap through hands-on learning and gain the clarity needed to secure high-growth corporate careers."),
       simulations: isDGM ? [
-        "Performance Advertising: Run live Meta & Google ad campaigns with real budgets & ROAS targets",
-        "AI Marketing Automations: Build automated content engines & full-funnel lead tracking workflows",
-        "Search Engine Optimization: Conduct enterprise technical SEO audits & programmatic ranking",
-        "Data Analytics & Storytelling: Analyze customer retention & acquisition in Mixpanel & GA4",
-        "Global Brand Strategy: Grow revenue and market share for high-growth tech brands in 7 countries"
+        "**Performance Advertising:** Run live Meta & Google ad campaigns with real budgets & ROAS targets",
+        "**AI Marketing Automations:** Build automated content engines & full-funnel lead tracking workflows",
+        "**Search Engine Optimization:** Conduct enterprise technical SEO audits & programmatic ranking",
+        "**Data Analytics & Storytelling:** Analyze customer retention & acquisition in Mixpanel & GA4",
+        "**Global Brand Strategy:** Grow revenue and market share for high-growth tech brands in 7 countries"
       ] : [
-        "Corporate Accounting & ERP: Run end-to-end ledger closing in SAP S/4HANA & TallyPrime",
-        "Tax Compliance & Return Filing: Live corporate GST filing, TDS reconciliations & audit defense",
-        "Financial Modelling & Valuation: Build dynamic 3-statement models, DCF & M&A valuations",
-        "Global Financial Operations: Process cross-border AP/AR for MNC clients across 7 countries",
-        "Corporate Communication: Master boardroom presentations, 1:1 negotiation & English interviews"
+        "**Corporate Accounting & ERP:** Run end-to-end ledger closing in SAP S/4HANA & TallyPrime",
+        "**Tax Compliance & Return Filing:** Live corporate GST filing, TDS reconciliations & audit defense",
+        "**Financial Modelling & Valuation:** Build dynamic 3-statement models, DCF & M&A valuations",
+        "**Global Financial Operations:** Process cross-border AP/AR for MNC clients across 7 countries",
+        "**Corporate Communication:** Master boardroom presentations, 1:1 negotiation & English interviews"
       ],
       bullets: isDGM ? [
         "**Performance Advertising:** Run live Meta & Google ad campaigns with real budgets & ROAS targets",
@@ -581,8 +576,9 @@ function buildDynamicStageEmailData({ slotKey = "", funnelStage = "", course = "
   if (stageNumber === 2) {
     return {
       format: "webinar",
+      subject: aiSubject || (isDGM ? "How Growth Marketers Scale to 8-Figure Ad Budgets" : "The system that turns accounting degrees into Big-4 offers"),
       heading: aiHeading || "Admissions Masterclass: Learning Outside Traditional Classrooms",
-      intro: aiIntro || "Join our Admissions Leadership and recent alumni placed at KPMG, PwC, and top digital agencies to understand our practical learning model.",
+      intro: aiIntro || ("Wondering what makes Charters Union's learning model highly industry-led? Join our Admissions Masterclass to get a comprehensive understanding of the **" + programName + "** and how it translates into practical corporate readiness."),
       eventDetails: {
         topic: ("Inside the Curriculum: Real-world mastery for " + programName),
         date: "Upcoming Cohort Briefing",
@@ -590,12 +586,6 @@ function buildDynamicStageEmailData({ slotKey = "", funnelStage = "", course = "
         platform: "Campus & Live Interactive Zoom",
         speakers: "Industry Mentors & Admissions Leadership (Top 1% CXOs & Big 4 Alumni)"
       },
-      stats: [
-        { label: "AVERAGE SALARY", value: isDGM ? "₹14.20 LPA" : "₹26.50 LPA" },
-        { label: "SALARY JUMP", value: "3.05x" },
-        { label: "BATCH SIZE", value: "Limited 40" },
-        { label: "GLOBAL REACH", value: "7 Countries" }
-      ],
       bullets: [
         "**In-Class Paid Internships:** How students execute real corporate mandates under faculty supervision.",
         "**Hands-on Simulations:** Live roleplay as financial analysts, controllers, and growth strategists.",
@@ -609,14 +599,15 @@ function buildDynamicStageEmailData({ slotKey = "", funnelStage = "", course = "
   if (stageNumber === 3) {
     return {
       format: "table",
+      subject: aiSubject || "Upcoming Admissions Events & Practical Lab Pathways",
       heading: aiHeading || "Upcoming Admissions & Practical Lab Events Schedule",
       intro: aiIntro || "Round 1 Applications for Charters Union Career Programmes are now open. Explore our upcoming live sessions below.",
       tableData: {
-        headers: ["Event Type", "Event Topic", "Date & Time", "Platform", "Registration"],
+        headers: ["Event Type", "Event Topic", "Date & Time", "Venue/Platform", "Registration Link"],
         rows: [
-          ["Admissions Webinar", isDGM ? "Performance Marketing & AI Workflows" : "Inside the Curriculum for CBA with CA/CFA Pathways", "Thursday, 7 PM – 8 PM", "Live Zoom", "Free Access"],
-          ["Campus Immersion", isDGM ? "Live Ad Budget & Creative Studio Tour" : "Live ERP & Financial Modelling Lab Tour", "Saturday, 11 AM – 1 PM", "Kolkata Hub / Zoom", "Free Access"],
-          ["Career Masterclass", isDGM ? "Landing High-Paying Agency & Brand Roles" : "Degree vs Job-Readiness: Securing Big 4 Offers", "Sunday, 11 AM – 12 PM", "Live Zoom", "Free Access"]
+          ["Admissions Webinar", isDGM ? "Inside the Curriculum for DGM with GrowthX & Meta Pathways" : "Inside the Curriculum for CBA with CA/CFA Pathways", "14th January, 7 PM – 8 PM", "Zoom", "Link"],
+          ["Campus Visit", isDGM ? "Campus Tour & Live Performance Lab Walkthrough" : "Campus Tour & Live ERP Lab Walkthrough", "17th January, 11 AM – 1 PM", "Kolkata Hub / Zoom", "Link"],
+          ["Admissions Webinar", isDGM ? "Agency vs Brand Roles: What is better for you?" : "Corporate vs Consulting: What is better for you?", "18th January, 11 AM – 12 PM", "Zoom", "Link"]
         ]
       },
       bullets: [
@@ -631,14 +622,9 @@ function buildDynamicStageEmailData({ slotKey = "", funnelStage = "", course = "
   if (stageNumber === 4) {
     return {
       format: "case_study",
+      subject: aiSubject || (isDGM ? "From Zero Ad Experience to 3.05x Salary Hike" : "1:1 Mentorship from top 1% CA/CMA/CFA Leaders"),
       heading: aiHeading || "From 40 Rejections to a Big 4 Corporate Offer",
-      intro: aiIntro || "Discover how recent graduates bridge the gap between traditional college degrees and high-paying corporate roles through paid internships.",
-      stats: [
-        { label: "STARTING SALARY", value: isDGM ? "₹14.20 LPA" : "₹26.50 LPA" },
-        { label: "SALARY HIKE", value: "3.05x" },
-        { label: "PLACEMENT RATE", value: isDGM ? "92%" : "97.7%" },
-        { label: "HIRING FIRM", value: isDGM ? "Google Partner" : "PwC / KPMG" }
-      ],
+      intro: aiIntro || "Discover how recent graduates bridge the gap between traditional college degrees and high-paying corporate roles through 100% in-class paid internships.",
       bullets: [
         "**Background:** Trapped with traditional theory and getting zero corporate callbacks.",
         "**Intervention:** 4 months of intensive ERP / live advertising campaign execution with real tools.",
@@ -652,15 +638,10 @@ function buildDynamicStageEmailData({ slotKey = "", funnelStage = "", course = "
   if (stageNumber === 5) {
     return {
       format: "urgency",
-      heading: aiHeading || "3 Days Left: Priority Consideration & Scholarship Deadline",
-      intro: aiIntro || "Only 3 days left to complete your priority application for Round 1 admissions to the Charters Union Career Programs.",
+      subject: aiSubject || "No-Cost EMI from ₹5,555/mo + ₹16,000 Merit Scholarship",
+      heading: aiHeading || "Zero-Risk Financial Math & Scholarship Allocation",
+      intro: aiIntro || "Only 3 days left to complete your priority application for Round 1 admissions and lock ₹16,000 scholarship benefits for the Charters Union Career Programs.",
       deadline: "Upcoming Batch Intake (Strict Deadline)",
-      stats: [
-        { label: "SCHOLARSHIP", value: "Up to ₹16,000" },
-        { label: "SEAT BOOKING", value: "₹2,000 Lock" },
-        { label: "EMI OPTION", value: "₹5,555/mo" },
-        { label: "RECRUITERS", value: "1500+" }
-      ],
       bullets: [
         "**Priority consideration** in the placement & corporate allocation process.",
         "**Exclusive scholarship opportunities** up to ₹16,000 for Round 1 applicants.",
@@ -673,15 +654,10 @@ function buildDynamicStageEmailData({ slotKey = "", funnelStage = "", course = "
   // Format 6: Final Admissions Office Notice
   return {
     format: "final_call",
-    heading: aiHeading || "Final Admissions Notice: Batch Intake Closing",
-    intro: aiIntro || "Round 1 Admissions for Charters Union will officially close this week. All remaining corporate placement seats are allocated on a first-interview basis.",
+    subject: aiSubject || "3 DAYS TO GO — Round 1 Priority Admissions Deadline",
+    heading: aiHeading || "Batch Allocation & Round 1 Priority Closing Notice",
+    intro: aiIntro || "Round 1 Applications for Charters Union Undergraduate & Career Programmes for the 2026 intake are open and will close this week.",
     closingNotice: "This is the final confirmation notice for the upcoming cohort. Seats and scholarship allocations will expire upon batch closing.",
-    stats: [
-      { label: "REMAINING SEATS", value: "Last 6 Seats" },
-      { label: "ADMISSIONS DESK", value: "Active Now" },
-      { label: "HELPLINE", value: "+91 9836465083" },
-      { label: "ENROLLMENT", value: "Zero Paperwork" }
-    ],
     bullets: [
       "**Application Review:** Final intake cohort evaluation in progress.",
       "**Admissions Helpline:** Immediate counseling support at +91 9836465083.",

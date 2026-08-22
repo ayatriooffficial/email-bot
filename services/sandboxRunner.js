@@ -142,8 +142,8 @@ async function runEmailSandboxCampaign(options = {}) {
             campaign,
           });
 
-          const fullSubject = subject.startsWith(`[${course}]`) ? subject : `[${course}] ${subject}`;
-          const result = await sendEmail({ to: targetEmail, subject: fullSubject, html });
+          const cleanSubject = String(subject || "").replace(/^\[(CBA|DGM)\]\s*/i, "").trim();
+          const result = await sendEmail({ to: targetEmail, subject: cleanSubject, html });
 
           // Update Excel sheet tracking if sheet lead is available
           if (sheetLead) {
