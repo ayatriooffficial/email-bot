@@ -114,22 +114,34 @@ app.get("/img/:key", rateLimit(10), async (req, res) => {
 });
 
 /* ─── CLICK TRACKERS ─── */
+// Redirect target is program-specific: the `dest`/`to` query params (set by
+// programLinks.buildCtaHref) carry the program page or brochure URL. Default
+// falls back to the generic apply page so tracking always works.
+function getRedirectTarget(req, fallbackPath = "") {
+  const { PROGRAM_LINKS } = require("./services/programLinks");
+  const dest = sanitizeParam(req.query.dest || "");
+  const to = String(req.query.to || "").slice(0, 500);
+  if (to && /^https?:\/\//i.test(to)) return to;
+  if (dest && PROGRAM_LINKS[dest.toUpperCase()]) return PROGRAM_LINKS[dest.toUpperCase()].pageUrl;
+  return `https://charter-temp.vercel.app${fallbackPath}`;
+}
+
 app.get("/w/:key", rateLimit(10), async (req, res) => {
   const key = sanitizeParam(req.params.key);
-  if (!key) return res.redirect("https://charter-temp.vercel.app");
+  if (!key) return res.redirect(getRedirectTarget(req, ""));
   await tracker.trackOpen(key, getRequestMeta(req, "cta"));
   await tracker.trackClick(key);
   console.log("🌐 Clicked (programs):", key);
-  res.redirect("https://charter-temp.vercel.app");
+  res.redirect(getRedirectTarget(req, ""));
 });
 
 app.get("/a/:key", rateLimit(10), async (req, res) => {
   const key = sanitizeParam(req.params.key);
-  if (!key) return res.redirect("https://charter-temp.vercel.app/apply");
+  if (!key) return res.redirect(getRedirectTarget(req, "/apply"));
   await tracker.trackOpen(key, getRequestMeta(req, "apply"));
   await tracker.trackClick(key);
   console.log("🌐 Clicked (apply):", key);
-  res.redirect("https://charter-temp.vercel.app/apply");
+  res.redirect(getRedirectTarget(req, "/apply"));
 });
 
 /* ─── STATUS ─── */
@@ -282,6 +294,15 @@ app.post("/api/emails/generate", async (req, res) => {
       subject: content.subject || "",
       heading: content.heading || "",
       intro: content.intro || "",
+      format: content.format || "simulation",
+      simulations: Array.isArray(content.simulations) ? content.simulations : (Array.isArray(content.bullets) ? content.bullets : []),
+      programDetails: content.programDetails || null,
+      eventDetails: content.eventDetails || null,
+      tableData: content.tableData || null,
+      deadline: content.deadline || "",
+      closingNotice: content.closingNotice || "",
+      ctaText: content.ctaText || "Click to Register",
+      ctaUrl: content.ctaUrl || "https://chartersunion.com/apply",
       stats: Array.isArray(content.stats) ? content.stats : [],
       bullets: Array.isArray(content.bullets) ? content.bullets : [],
       programs: Array.isArray(content.programs) ? content.programs : [],
@@ -328,20 +349,22 @@ async function startServer() {
   console.log("Email campaign scheduler active — sends happen at slot times (3-stage × 2/day)");
 }
 
-/* ─── GRACEFUL SHUTDOWN ─── */
-process.on("SIGTERM", () => { closeTransporter(); process.exit(0); });
-process.on("SIGINT",  () => { closeTransporter(); process.exit(0); });
-
-/* ─── ERROR HANDLING ─── */
-process.on("unhandledRejection", (err) => {
-  console.error("❌ Unhandled Rejection:", err?.message || err);
-});
-process.on("uncaughtException", (err) => {
-  console.error("❌ Uncaught Exception:", err?.message || err);
-});
-
 const PORT = process.env.PORT || 6001;
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`✅ Email Bot running on port ${PORT}`);
   startServer();
 });
+
+/* ─── GRACEFUL SHUTDOWN ─── */
+function handleShutdown(signal) {
+  console.log(`\n🛑 Received ${signal}. Closing Email Bot server on port ${PORT}...`);
+  closeTransporter();
+  server.close(() => {
+    console.log(`✅ Email Bot server on port ${PORT} closed cleanly.`);
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(0), 1500).unref();
+}
+
+process.on("SIGTERM", () => handleShutdown("SIGTERM"));
+process.on("SIGINT",  () => handleShutdown("SIGINT"));

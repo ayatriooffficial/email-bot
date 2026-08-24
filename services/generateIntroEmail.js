@@ -1,11 +1,7 @@
 require("dotenv").config();
 const { emailLayout } = require("../templates/emailLayout");
 const askAI = require("./aiReply");
-
-const programs  = require("../data/programs.json");
-const faculty   = require("../data/faculty.json");
-const institute = require("../data/institute.json");
-const home      = require("../data/home.json");
+const { programs, faculty, institute, home } = require("./dataLoader");
 
 function safeJoin(v) { return Array.isArray(v) ? v.join(", ") : String(v || ""); }
 function safeText(v) { return v ? (typeof v === "string" ? v : JSON.stringify(v)) : ""; }

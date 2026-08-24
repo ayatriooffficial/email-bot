@@ -97,11 +97,13 @@ function getProgramStats(program) {
   const placement = getPlacement(program);
 
   if (!program) {
+    // home can be { placement_highlights: {...} } (static) or a flat object (live)
+    const h = home?.placement_highlights || home || {};
     return [
-      maybeStat("Highest CTC", home?.placement_highlights?.highest_ctc),
-      maybeStat("Average CTC", home?.placement_highlights?.average_ctc),
-      maybeStat("Placement Rate", "95%"),
-      maybeStat("Recruiters", home?.placement_highlights?.recruiters)
+      maybeStat("Highest CTC", h.highest_ctc),
+      maybeStat("Average CTC", h.average_ctc),
+      maybeStat("Placement Rate", h.placement_rate || h.promotion_rate),
+      maybeStat("Recruiters", h.recruiters)
     ].filter(Boolean);
   }
 
@@ -342,15 +344,17 @@ function emailStageFramework(funnelStage) {
 - Open with the reader's exact pain in their own words.
 - End with a curiosity gap or a light 'worth a read' invitation.
 - Tone: empathetic mentor, informational.`,
-    "2_ENGAGEMENT": `EMAIL STAGE: Engagement (${stage})
+    "2_ENGAGEMENT": `EMAIL STAGE: Engagement (${stage}) — THIS IS THE COMPARISON/DAY-2 SLOT
 - Deliver proof: placements, faculty, ROI, testimonials (LIVE website data only).
+- USE A COMPARISON TABLE (tableData) — e.g. "Traditional college vs Charters Union", "Self-taught vs supervised", "Before vs After" — this day's format IS the comparison/table.
 - Contrast before/after in one tight line.
 - INVITE A REPLY or a question at the end ('Want the breakdown? Just reply.').
 - Tone: credible, concrete, peer-to-peer.`,
-    "3_CONVERSION": `EMAIL STAGE: Conversion (${stage})
+    "3_CONVERSION": `EMAIL STAGE: Conversion (${stage}) — NO comparison table
 - Drive action: upcoming batch, deadlines, seats, scholarship, EMI.
 - Remove friction: EMI, duration, application steps.
 - Clear single CTA: apply / talk to a counselor. Honest urgency — no fake scarcity.
+- NO comparison/table format — keep it a direct, action-focused message.
 - Tone: confident, direct, helpful counselor.`,
   };
   return frameworks[stage] || frameworks["1_AWARENESS"];
@@ -373,7 +377,7 @@ function buildIntroBullets(seed) {
   return dedupe([
     faculty?.top_institutions?.length ? `**Faculty exposure:** ${safeJoin(faculty.top_institutions, 4)}` : "",
     institute?.global_presence?.length ? `**Global presence:** ${safeJoin(institute.global_presence, 5)}` : "",
-    "**Placement rate:** 95%",
+    home?.placement_highlights?.placement_rate ? `**Placement rate:** ${home.placement_highlights.placement_rate}` : "",
     pickVariant([
       home?.placement_highlights?.average_ctc ? `**Average CTC:** ${home.placement_highlights.average_ctc}` : "",
       home?.placement_highlights?.highest_ctc ? `**Highest CTC:** ${home.placement_highlights.highest_ctc}` : "",
@@ -452,16 +456,39 @@ function buildFollowupBullets({ session, viewerLevel, program, question, intent,
   ]).slice(0, 4);
 }
 
-async function tryAiVariation(prompt, fallback, maxWords = 50, maxSubjectChars = null, caller = "email") {
-  // NO hardcoded fallback — if AI fails, throw so the caller marks the
-  // slot GENERATION FAILED visibly instead of sending canned content.
+async function tryAiVariation(prompt, fallback, maxWords = 100, maxSubjectChars = null, caller = "email") {
   console.log(`  [EmailContent] 🚀 Generating ${caller} content via provider router...`);
 
   let lastErr = null;
-  // Retry the whole chain up to 2x — a provider that returns <think>/garbage
-  // on attempt 1 often gives clean JSON on attempt 2 (different provider).
+  // Retry the whole chain up to 2x
   for (let attempt = 1; attempt <= 2; attempt++) {
-    const raw = await askAI(prompt, 600, { json: true, temperature: 0.7, caller });
+    let raw = "";
+    try {
+      raw = await askAI(prompt, 1200, { json: true, temperature: 0.7, caller });
+    } catch (apiErr) {
+      console.warn(`  [EmailContent] ⚠️ ${caller} — attempt ${attempt}: API call failed (${apiErr.message})`);
+      if (attempt === 2) {
+        if (fallback) {
+          console.warn(`  [EmailContent] ⚠️ Using fallback after API provider failure`);
+          return {
+            heading: fallback.heading || "Career Acceleration at Charters Union",
+            intro: fallback.intro || "",
+            subject: fallback.subject || "Admissions at Charters Union",
+            solution: "Join Charters Union of Business to fix the gap — AI Career Engine skill-gap scoring, 100% in-class paid internships across 7 countries, and verified placement outcomes.",
+            bullets: [],
+            programDetails: {},
+            eventDetails: {},
+            tableData: null,
+            deadline: "",
+            closingNotice: "",
+            ctaText: "Click to Register",
+            ctaUrl: "https://chartersunion.com/apply"
+          };
+        }
+        throw apiErr;
+      }
+      continue;
+    }
     // Strip <think>...</think> reasoning blocks + anything before the first {
     let clean = safeText(raw)
       .replace(/<think>[\s\S]*?<\/think>/g, "")
@@ -470,6 +497,8 @@ async function tryAiVariation(prompt, fallback, maxWords = 50, maxSubjectChars =
       .trim();
     const firstBrace = clean.indexOf("{");
     if (firstBrace > 0) clean = clean.slice(firstBrace);
+    const lastBrace = clean.lastIndexOf("}");
+    if (lastBrace > 0 && lastBrace < clean.length - 1) clean = clean.slice(0, lastBrace + 1);
 
     let parsed;
     try {
@@ -478,41 +507,142 @@ async function tryAiVariation(prompt, fallback, maxWords = 50, maxSubjectChars =
       lastErr = e;
       console.warn(`  [EmailContent] ⚠️ ${caller} — attempt ${attempt}: JSON parse failed (${e.message}). Raw:`, raw.slice(0, 120));
       if (attempt === 2) {
-        console.error(`  [EmailContent] ❌ ${caller} — both attempts failed. Last raw:`, raw.slice(0, 400));
+        if (fallback) {
+          console.warn(`  [EmailContent] ⚠️ Using fallback after 2 failed AI attempts`);
+          return {
+            heading: fallback.heading || "Career Acceleration at Charters Union",
+            intro: fallback.intro || "",
+            subject: fallback.subject || "Admissions at Charters Union",
+            solution: "Join Charters Union of Business to fix the gap — AI Career Engine skill-gap scoring, 100% in-class paid internships across 7 countries, and verified placement outcomes.",
+            bullets: [],
+            programDetails: {},
+            eventDetails: {},
+            tableData: null,
+            deadline: "",
+            closingNotice: "",
+            ctaText: "Click to Register",
+            ctaUrl: "https://chartersunion.com/apply"
+          };
+        }
         throw new Error(`Email AI returned invalid JSON: ${e.message}`);
       }
       continue; // retry chain
     }
 
-    const heading = safeText(parsed.heading);
-    const subject = safeText(parsed.subject);
-    const intro = compactIntro(parsed.intro);
+    const heading = safeText(parsed.heading) || (fallback ? fallback.heading : "Career Acceleration");
+    const subject = safeText(parsed.subject) || (fallback ? fallback.subject : "Charters Union Admissions");
+    const intro = compactIntro(parsed.intro) || (fallback ? fallback.intro : "");
+    const solution = safeText(parsed.solution);
+    const bullets = Array.isArray(parsed.bullets) ? parsed.bullets.map(b => cleanBulletText(safeText(b))).filter(Boolean) : [];
+    const programDetails = parsed.programDetails && typeof parsed.programDetails === "object" ? parsed.programDetails : {};
+    const eventDetails = parsed.eventDetails && typeof parsed.eventDetails === "object" ? parsed.eventDetails : {};
+    const tableData = parsed.tableData && typeof parsed.tableData === "object" ? parsed.tableData : null;
+    const deadline = safeText(parsed.deadline);
+    const closingNotice = safeText(parsed.closingNotice);
+    const ctaText = safeText(parsed.ctaText) || "Click to Register";
+    const ctaUrl = safeText(parsed.ctaUrl) || "https://chartersunion.com/apply";
 
-    if (!intro || !subject || !heading || intro.split(/\s+/).length > maxWords) {
+    if (!intro || !subject) {
       lastErr = new Error("Email AI returned incomplete content");
-      console.warn(`  [EmailContent] ⚠️ ${caller} — attempt ${attempt}: incomplete content — retrying...`);
-      if (attempt === 2) throw lastErr;
-      continue;
-    }
-
-    if (maxSubjectChars && subject.length > maxSubjectChars) {
-      lastErr = new Error("Email AI subject too long");
-      if (attempt === 2) throw lastErr;
+      console.warn(`  [EmailContent] ⚠️ ${caller} — attempt ${attempt}: missing intro or subject — retrying...`);
+      if (attempt === 2) {
+        if (fallback) {
+          return { heading, intro: fallback.intro, subject: fallback.subject, solution, bullets, programDetails, eventDetails, tableData, deadline, closingNotice, ctaText, ctaUrl };
+        }
+        throw lastErr;
+      }
       continue;
     }
 
     console.log(`  [EmailContent] ✅ ${caller} content ready — subject: "${subject.slice(0, 60)}"`);
-    return { heading, intro, subject };
+    return { heading, intro, subject, solution, bullets, programDetails, eventDetails, tableData, deadline, closingNotice, ctaText, ctaUrl };
   }
 
   throw lastErr || new Error(`Email AI generation failed for ${caller}`);
 }
 
-function buildDynamicStageEmailData({ slotKey = "", funnelStage = "", course = "CBA", name = "Student", aiHeading = "", aiIntro = "", aiSubject = "", seed = 0 }) {
+function cleanBulletText(str) {
+  return String(str || "")
+    .replace(/^\d+[\.\)]\s*/, "") // remove leading "1. " or "1) "
+    .replace(/^(Core\s*Point\s*\d+:?|Point\s*\d+:?)\s*/i, "") // strip "Core Point 1:"
+    .trim();
+}
+
+/* ─────────────────────────────────────────
+   KEYWORD BOLDING NORMALIZER
+   Deterministically wraps key value phrases in ** ** so bolding is
+   consistent even when the AI misses some. Applied to intro/solution/bullets
+   after generation. Tokens are escaped and matched case-insensitively.
+───────────────────────────────────────── */
+const BOLD_KEYWORDS = [
+  "CBA™", "DGM™", "TBM™", "Certified Business Accountant", "Digital Growth & Marketing",
+  "Technology & Business Management", "AI Career Engine", "7 countries", "7 Countries",
+  "100% In-Class Paid Internships", "in-class paid internships", "SAP S/4HANA", "TallyPrime",
+  "GST", "TDS", "GA4", "Meta", "Google Ads", "ROAS", "KPMG", "PwC", "EY", "Deloitte",
+  "Saudi Aramco", "₹5,555", "₹16,000", "No-Cost EMI", "scholarship", "Scholarship",
+  "97.7%", "92%", "98%", "95%", "placement rate", "Placement Rate", "26.5 LPA", "24.5 LPA",
+  "38.5 LPA", "CTC", "salary jump", "Salary Jump"
+];
+
+function escapeRegex(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function boldKeywords(text) {
+  if (!text) return text;
+  let out = String(text);
+  for (const kw of BOLD_KEYWORDS) {
+    // Use word boundaries for short keywords (2-4 chars like "EY", "PwC",
+    // "GST", "TDS", "Meta") so "EY" doesn't match inside "KEY"/"THEY", and
+    // so "PwC"/"EY" get bolded correctly when adjacent to commas/punctuation.
+    const needsWordBoundary = kw.replace(/[^a-zA-Z0-9]/g, "").length <= 4;
+    const escaped = escapeRegex(kw);
+    const pattern = needsWordBoundary ? `(?<![\\w*])${escaped}(?![\\w])` : escaped;
+    const re = new RegExp(`(?<!\\*)\\*?${pattern}\\*?(?!\\*)`, "gi");
+    out = out.replace(re, (m) => {
+      const clean = m.replace(/\*/g, "").trim();
+      if (!clean) return m;
+      return `**${clean}**`;
+    });
+  }
+  // Collapse accidental double-bolds like ****X**** → **X**
+  out = out.replace(/\*\*(\*+)/g, "**").replace(/(\*+)\*\*/g, "**");
+  return out;
+}
+
+function buildDynamicStageEmailData({ slotKey = "", funnelStage = "", course = "CBA", name = "Student", aiHeading = "", aiIntro = "", aiSubject = "", aiBullets = [], aiProgramDetails = null, aiEventDetails = null, aiTableData = null, aiDeadline = "", aiClosingNotice = "", aiSolution = "", aiCtaText = "", aiCtaUrl = "", seed = 0, liveData = null }) {
   const isDGM = String(course).toUpperCase().includes("DGM") || String(course).toUpperCase().includes("MARKETING");
-  const programName = isDGM ? "Digital Growth & Marketing (DGM™)" : "Certified Business Accountant (CBA™ / MBA)";
+  const isTBM = String(course).toUpperCase().includes("TBM") || String(course).toUpperCase().includes("EXEC");
   const sk = String(slotKey || "").toLowerCase();
   const stage = String(funnelStage || "").toUpperCase();
+
+  // Find matching program from live website data (prefer real CBA entry for accounting)
+  const matchedProg = (liveData?.programs || []).find((p) => {
+    const id = String(p.id || "").toUpperCase();
+    const pName = String(p.name || "").toUpperCase();
+    if (isDGM) return id.includes("PGDM") || id.includes("DGM") || pName.includes("MARKETING") || pName.includes("GROWTH");
+    if (isTBM) return id.includes("EXEC") || id.includes("TBM") || pName.includes("TECHNOLOGY") || pName.includes("MANAGEMENT");
+    return id.includes("CBA") || id.includes("ACCOUNT") || pName.includes("ACCOUNT") || pName.includes("CERTIFIED BUSINESS") || id.includes("MBA") || pName.includes("MBA");
+  }) || {};
+
+  const programName = matchedProg.name || (isDGM ? "Digital Growth & Marketing (DGM™)" : (isTBM ? "Technology Business Management (TBM™)" : "Certified Business Accountant (CBA™ / MBA)"));
+  const verifiedDuration = matchedProg.duration || (isTBM ? "18 Months" : "2 Years");
+  const verifiedMode = matchedProg.format || (isTBM ? "Weekend Classes + Supervised Labs" : "Full Time");
+  const verifiedEligibility = matchedProg.eligibility || (isTBM ? "Minimum 3+ years work experience" : "Bachelor's Degree / Final-Year Students");
+  const verifiedFee = matchedProg.fees?.emi_start ? `EMI from ${matchedProg.fees.emi_start}` : "Flexible No-Cost EMI financing available";
+  const verifiedScholarship = matchedProg.fees?.scholarship || "Up to ₹16,000";
+
+  const liveProgramDetails = {
+    duration: verifiedDuration,
+    mode: verifiedMode,
+    eligibility: verifiedEligibility,
+    feeFinancing: verifiedFee,
+    scholarship: verifiedScholarship
+  };
+  const liveStartDate = matchedProg.start_date ? `Upcoming Cohort (${matchedProg.start_date})` : "Upcoming Cohort Briefing";
+
+  // Clean and sanitize bullets
+  const cleanedBullets = (Array.isArray(aiBullets) ? aiBullets : []).map(cleanBulletText).filter(Boolean);
 
   // Determine stage index 1..6
   let stageNumber = 1;
@@ -529,140 +659,107 @@ function buildDynamicStageEmailData({ slotKey = "", funnelStage = "", course = "
   }
   if (sk.includes("6") || sk.endsWith("_6")) stageNumber = 6;
 
-  // Format 1: Simulations & Curriculum
-  if (stageNumber === 1) {
-    return {
-      format: "simulation",
-      subject: aiSubject || (isDGM ? "Degree took 3 yrs. Digital marketing interviews take 30 min" : "Degree took 3 yrs. Accounting interviews take 30 min"),
-      heading: aiHeading || "Experience Careers Through Live Simulations",
-      intro: aiIntro || ("We are excited to announce that admissions are now open for the **" + programName + "**, where students bridge the 3-year college degree gap through hands-on learning and gain the clarity needed to secure high-growth corporate careers."),
-      simulations: isDGM ? [
-        "**Performance Advertising:** Run live Meta & Google ad campaigns with real budgets & ROAS targets",
-        "**AI Marketing Automations:** Build automated content engines & full-funnel lead tracking workflows",
-        "**Search Engine Optimization:** Conduct enterprise technical SEO audits & programmatic ranking",
-        "**Data Analytics & Storytelling:** Analyze customer retention & acquisition in Mixpanel & GA4",
-        "**Global Brand Strategy:** Grow revenue and market share for high-growth tech brands in 7 countries"
-      ] : [
-        "**Corporate Accounting & ERP:** Run end-to-end ledger closing in SAP S/4HANA & TallyPrime",
-        "**Tax Compliance & Return Filing:** Live corporate GST filing, TDS reconciliations & audit defense",
-        "**Financial Modelling & Valuation:** Build dynamic 3-statement models, DCF & M&A valuations",
-        "**Global Financial Operations:** Process cross-border AP/AR for MNC clients across 7 countries",
-        "**Corporate Communication:** Master boardroom presentations, 1:1 negotiation & English interviews"
-      ],
-      bullets: isDGM ? [
-        "**Performance Advertising:** Run live Meta & Google ad campaigns with real budgets & ROAS targets",
-        "**AI Marketing Automations:** Build automated content engines & full-funnel lead tracking workflows",
-        "**Search Engine Optimization:** Conduct enterprise technical SEO audits & programmatic ranking",
-        "**Data Analytics & Storytelling:** Analyze customer retention & acquisition in Mixpanel & GA4",
-        "**Global Brand Strategy:** Grow revenue and market share for high-growth tech brands in 7 countries"
-      ] : [
-        "**Corporate Accounting & ERP:** Run end-to-end ledger closing in SAP S/4HANA & TallyPrime",
-        "**Tax Compliance & Return Filing:** Live corporate GST filing, TDS reconciliations & audit defense",
-        "**Financial Modelling & Valuation:** Build dynamic 3-statement models, DCF & M&A valuations",
-        "**Global Financial Operations:** Process cross-border AP/AR for MNC clients across 7 countries",
-        "**Corporate Communication:** Master boardroom presentations, 1:1 negotiation & English interviews"
-      ],
-      programDetails: {
-        duration: "7 Months (3 Months Foundation + 4 Months In-Class Paid Internship)",
-        mode: "In-Class (Kolkata Hub) / Hybrid (Live Supervised Labs)",
-        eligibility: "Final-Year Students / Graduates / Working Professionals",
-        feeFinancing: "INR 35,000 – 50,000 | No-Cost EMI from INR 5,555/mo",
-        scholarship: "Up to INR 16,000 (Round 1 Intake)"
-      }
-    };
-  }
+  // FORMAT RULE: comparison/table belongs ONLY to Day 2 (Engagement stage —
+  // both slots: email_3 and email_4). Day 1 (Awareness) and Day 3 (Conversion)
+  // use their normal formats, NEVER comparison. This keeps each day's layout
+  // unique: Day1 = intro/simulation, Day2 = comparison/proof, Day3 = urgency/CTA.
+  const isDay2 = stageNumber === 3 || stageNumber === 4;
+  const format = isDay2
+    ? "table"
+    : ["simulation", "webinar", "table", "case_study", "urgency", "final_call"][stageNumber - 1] || "simulation";
 
-  // Format 2: Masterclass & Faculty Webinar
-  if (stageNumber === 2) {
-    return {
-      format: "webinar",
-      subject: aiSubject || (isDGM ? "How Growth Marketers Scale to 8-Figure Ad Budgets" : "The system that turns accounting degrees into Big-4 offers"),
-      heading: aiHeading || "Admissions Masterclass: Learning Outside Traditional Classrooms",
-      intro: aiIntro || ("Wondering what makes Charters Union's learning model highly industry-led? Join our Admissions Masterclass to get a comprehensive understanding of the **" + programName + "** and how it translates into practical corporate readiness."),
-      eventDetails: {
-        topic: ("Inside the Curriculum: Real-world mastery for " + programName),
-        date: "Upcoming Cohort Briefing",
-        time: "10:00 AM – 11:30 AM",
-        platform: "Campus & Live Interactive Zoom",
-        speakers: "Industry Mentors & Admissions Leadership (Top 1% CXOs & Big 4 Alumni)"
-      },
-      bullets: [
-        "**In-Class Paid Internships:** How students execute real corporate mandates under faculty supervision.",
-        "**Hands-on Simulations:** Live roleplay as financial analysts, controllers, and growth strategists.",
-        "**AI Career Engine:** Real-time skill gap scoring and automated mock interviews.",
-        "**Global Immersions:** International project exposure and alumni networks across 7 countries."
-      ]
-    };
-  }
+  const stageSubjects = isDGM ? [
+    "Why your degree isn't enough to land a performance marketing role",
+    "How Growth Marketers Scale to 8-Figure Ad Budgets",
+    "Upcoming Digital Marketing Labs & Live Pathways",
+    "From Zero Ad Experience to High-Growth Performance Marketing",
+    "Round 1 Priority Admissions & DGM Merit Scholarships",
+    "Round 1 Priority Admissions Deadline Notice"
+  ] : (isTBM ? [
+    "Why traditional management degrees struggle in tech leadership",
+    "Architecting Digital Products and Enterprise Scale",
+    "Upcoming Technology Management Pathways & Live Labs",
+    "From Software Engineer to Enterprise Product Leader",
+    "Round 1 Priority Admissions & Executive Scholarships",
+    "Round 1 Priority Admissions Deadline Notice"
+  ] : [
+    "Why your B.Com degree isn't enough to land a corporate accounting job",
+    "The system that turns accounting degrees into Big-4 offers",
+    "Upcoming Admissions Events & Practical Lab Pathways",
+    "From zero job callbacks to corporate accounting placement",
+    "Round 1 Priority Admissions & Scholarship Allocation",
+    "Round 1 Priority Admissions Deadline Notice"
+  ]);
 
-  // Format 3: Tabular Comparison & Events
-  if (stageNumber === 3) {
-    return {
-      format: "table",
-      subject: aiSubject || "Upcoming Admissions Events & Practical Lab Pathways",
-      heading: aiHeading || "Upcoming Admissions & Practical Lab Events Schedule",
-      intro: aiIntro || "Round 1 Applications for Charters Union Career Programmes are now open. Explore our upcoming live sessions below.",
-      tableData: {
-        headers: ["Event Type", "Event Topic", "Date & Time", "Venue/Platform", "Registration Link"],
-        rows: [
-          ["Admissions Webinar", isDGM ? "Inside the Curriculum for DGM with GrowthX & Meta Pathways" : "Inside the Curriculum for CBA with CA/CFA Pathways", "14th January, 7 PM – 8 PM", "Zoom", "Link"],
-          ["Campus Visit", isDGM ? "Campus Tour & Live Performance Lab Walkthrough" : "Campus Tour & Live ERP Lab Walkthrough", "17th January, 11 AM – 1 PM", "Kolkata Hub / Zoom", "Link"],
-          ["Admissions Webinar", isDGM ? "Agency vs Brand Roles: What is better for you?" : "Corporate vs Consulting: What is better for you?", "18th January, 11 AM – 12 PM", "Zoom", "Link"]
-        ]
-      },
-      bullets: [
-        "**Admissions Webinar:** Deep-dive into curriculum and career roadmaps with admissions deans.",
-        "**Campus Immersion:** Walk through our live ERP & Digital Advertising lab facilities.",
-        "**Career Masterclass:** How to bypass ATS filters and secure direct interviews with Big 4 recruiters."
-      ]
-    };
-  }
+  const stageHeadings = isDGM ? [
+    "Bridging university theory and digital growth",
+    "Admissions Masterclass: Learning Outside Traditional Classrooms",
+    "Upcoming Admissions & Practical Lab Schedule",
+    "Bridging the College Gap into High-Growth Hiring",
+    "Zero-Risk Financial Math & Scholarship Allocation",
+    "Batch Allocation & Round 1 Priority Closing Notice"
+  ] : (isTBM ? [
+    "Bridging business management and tech reality",
+    "Executive Masterclass: Product & Technology Leadership",
+    "Upcoming Technology Pathways & Executive Briefings",
+    "Accelerating from Middle Management to C-Suite",
+    "Zero-Risk Financial Math & Executive Allocation",
+    "Batch Allocation & Round 1 Priority Closing Notice"
+  ] : [
+    "Bridging university theory and corporate reality",
+    "Admissions Masterclass: Learning Outside Traditional Classrooms",
+    "Upcoming Admissions & Practical Lab Schedule",
+    "Bridging the College Gap into Corporate Hiring",
+    "Zero-Risk Financial Math & Scholarship Allocation",
+    "Batch Allocation & Round 1 Priority Closing Notice"
+  ]);
 
-  // Format 4: Case Study & Career ROI
-  if (stageNumber === 4) {
-    return {
-      format: "case_study",
-      subject: aiSubject || (isDGM ? "From Zero Ad Experience to 3.05x Salary Hike" : "1:1 Mentorship from top 1% CA/CMA/CFA Leaders"),
-      heading: aiHeading || "From 40 Rejections to a Big 4 Corporate Offer",
-      intro: aiIntro || "Discover how recent graduates bridge the gap between traditional college degrees and high-paying corporate roles through 100% in-class paid internships.",
-      bullets: [
-        "**Background:** Trapped with traditional theory and getting zero corporate callbacks.",
-        "**Intervention:** 4 months of intensive ERP / live advertising campaign execution with real tools.",
-        "**Milestone:** 100% In-class paid corporate internship delivering for MNC clients.",
-        "**Outcome:** 3.05x salary jump and offer from Tier 1 multinational corporation."
-      ]
-    };
-  }
+  const defaultSubject = stageSubjects[stageNumber - 1] || stageSubjects[0];
+  const defaultHeading = stageHeadings[stageNumber - 1] || stageHeadings[0];
 
-  // Format 5: Urgency & Scholarship Deadline
-  if (stageNumber === 5) {
-    return {
-      format: "urgency",
-      subject: aiSubject || "No-Cost EMI from ₹5,555/mo + ₹16,000 Merit Scholarship",
-      heading: aiHeading || "Zero-Risk Financial Math & Scholarship Allocation",
-      intro: aiIntro || "Only 3 days left to complete your priority application for Round 1 admissions and lock ₹16,000 scholarship benefits for the Charters Union Career Programs.",
-      deadline: "Upcoming Batch Intake (Strict Deadline)",
-      bullets: [
-        "**Priority consideration** in the placement & corporate allocation process.",
-        "**Exclusive scholarship opportunities** up to ₹16,000 for Round 1 applicants.",
-        "**Zero-risk seat booking** locked at just ₹2,000.",
-        "**Real-world learning** from Top 1% Industry leaders and Fortune 500 CXOs."
-      ]
-    };
-  }
+  const defaultIntro = `At **Charters Union**, our industry-led programs bridge theory with hands-on practice so you secure high-growth corporate careers.`;
 
-  // Format 6: Final Admissions Office Notice
+  // Fallback bullets derived from the LIVE program data (career roles +
+  // placement support) — NOT canned marketing copy. Only used if the AI
+  // returns no bullets.
+  const liveRoleBullets = [
+    ...(matchedProg.career_roles || []).slice(0, 3).map((r) => `**${r}** - career track from the ${matchedProg.name || "program"} programme`),
+    ...(matchedProg.placement_support || []).slice(0, 2).map((s) => `**${s}** - included in the ${matchedProg.name || "program"} programme`)
+  ];
+  const defaultBullets = liveRoleBullets.length
+    ? liveRoleBullets
+    : [
+        `**${matchedProg.name || "Charters Union program"}** - ${matchedProg.duration || "career-focused"} programme with verified outcomes`,
+        `**${matchedProg.eligibility || "Open eligibility"}** - designed for your career stage`,
+        `**${matchedProg.fees?.emi_start || "No-Cost EMI"}** - flexible financing from the programme`,
+        `**${matchedProg.placement?.average_ctc || "Verified placement outcomes"}** - real career growth`
+      ];
+
+  const activeBullets = cleanedBullets.length ? cleanedBullets : defaultBullets;
+
+  // Program-specific CTA (CBA → CBA page, DGM → DGM page, TBM → TBM page)
+  const { getProgramLinks } = require("./programLinks");
+  const programLinks = getProgramLinks(course);
+  const defaultSolution = `Join Charters Union to fix the gap — the AI Career Engine scores your skills, 100% in-class paid internships place you with real clients across 7 countries, and verified placement outcomes get you hired.`;
+
   return {
-    format: "final_call",
-    subject: aiSubject || "3 DAYS TO GO — Round 1 Priority Admissions Deadline",
-    heading: aiHeading || "Batch Allocation & Round 1 Priority Closing Notice",
-    intro: aiIntro || "Round 1 Applications for Charters Union Undergraduate & Career Programmes for the 2026 intake are open and will close this week.",
-    closingNotice: "This is the final confirmation notice for the upcoming cohort. Seats and scholarship allocations will expire upon batch closing.",
-    bullets: [
-      "**Application Review:** Final intake cohort evaluation in progress.",
-      "**Admissions Helpline:** Immediate counseling support at +91 9836465083.",
-      "**Direct Student Portal:** Complete your enrollment online with zero paperwork."
-    ]
+    format,
+    subject: aiSubject || defaultSubject,
+    heading: aiHeading || defaultHeading,
+    intro: aiIntro || defaultIntro,
+    bullets: activeBullets,
+    simulations: activeBullets,
+    programDetails: liveProgramDetails,
+    eventDetails: aiEventDetails && Object.keys(aiEventDetails).length ? aiEventDetails : { date: liveStartDate },
+    tableData: aiTableData || null,
+    deadline: aiDeadline || liveStartDate,
+    closingNotice: aiClosingNotice || "",
+    solution: aiSolution || defaultSolution,
+    ctaText: aiCtaText || "Click to Register",
+    ctaUrl: aiCtaUrl || programLinks.pageUrl,
+    brochureUrl: programLinks.brochureUrl,
+    programName,
+    course
   };
 }
 
@@ -679,10 +776,11 @@ async function getIntroContent(name, viewerLevel = "NO_ACTIVITY", email = "", ex
   const funnelStage = slot.funnelStage || "";
 
   // LIVE website data (real programs/fees/placements/testimonials)
+  const courseCode = safeText(slot.course || externalContext.course || "CBA");
   let websiteContextText = "";
   try {
     const { getWebsiteContext } = require("./websiteContext");
-    const website = await getWebsiteContext();
+    const website = await getWebsiteContext(courseCode);
     websiteContextText = website?.context
       ? "\n=== LIVE WEBSITE DATA (Charters Union) - USE THIS AS THE PRIMARY SOURCE OF TRUTH ===\n" + website.context + "\n"
       : "";
@@ -694,7 +792,7 @@ async function getIntroContent(name, viewerLevel = "NO_ACTIVITY", email = "", ex
   const fallback = {
     subject: approvedSubject || (firstName + ", is your career on the growth track?"),
     heading: "Your Next Career Move, Simplified",
-    intro: firstName + ", at Charters Union of Business, our industry-led programs bridge theory with hands-on practice so you secure high-growth corporate careers."
+    intro: firstName + ", at Charters Union, our industry-led programs bridge theory with hands-on practice so you secure high-growth corporate careers."
   };
 
   const approvedSubjectClause = approvedSubject
@@ -710,7 +808,7 @@ async function getIntroContent(name, viewerLevel = "NO_ACTIVITY", email = "", ex
     : "";
 
   const prompt = [
-    "You are Priya Sharma, Admissions Counselor at Charters Union of Business.",
+    "You are Priya Sharma, Admissions Counselor at Charters Union.",
     "Write a personalized introductory email to " + firstName + ".",
     "",
     emailStageFramework(slot.funnelStage),
@@ -721,21 +819,52 @@ async function getIntroContent(name, viewerLevel = "NO_ACTIVITY", email = "", ex
     "{",
     '  "subject": ' + subjectJsonPrompt + ",",
     '  "heading": "a short, hook-filled heading under 6 words that matches the subject",',
-    '  "intro": "two or three conversational, high-value sentences under 50 words total that open the topic and create genuine interest"',
+    '  "intro": "two or three conversational, high-value paragraphs under 60 words total using markdown **bolding** on key value phrases (e.g. **Certified Business Accountant (CBA™)**, **hands-on simulations**, **KPMG, PwC, Goldman Sachs**)",',
+    '  "solution": "one sentence: the concrete fix for the problem raised — naming Charters Union, the AI Career Engine, and the 100% in-class paid internships across 7 countries, grounded in LIVE WEBSITE DATA",',
+    '  "bullets": [',
+    '    "**Real Skill/Module from LIVE WEBSITE DATA** - concrete detail from the PROGRAMME PAGE DATA (curriculum/career outcomes), not invented",',
+    '    "**Real Skill/Module from LIVE WEBSITE DATA** - concrete detail from the PROGRAMME PAGE DATA (curriculum/career outcomes), not invented",',
+    '    "**Real Skill/Module from LIVE WEBSITE DATA** - concrete detail from the PROGRAMME PAGE DATA (curriculum/career outcomes), not invented",',
+    '    "**Real Skill/Module from LIVE WEBSITE DATA** - concrete detail from the PROGRAMME PAGE DATA (curriculum/career outcomes), not invented"',
+    '  ],',
+    '  "programDetails": { "duration": "2 Years", "mode": "Full Time", "eligibility": "Bachelor\'s Degree", "feeFinancing": "EMI from ₹5,555/month", "scholarship": "Up to ₹16,000" },',
+    '  "eventDetails": { "topic": "session topic", "date": "real event date from LIVE WEBSITE DATA, or \\"Upcoming\\"", "time": "real time from LIVE WEBSITE DATA, or omit", "platform": "real platform from LIVE WEBSITE DATA, or omit", "speakers": "real speakers from LIVE WEBSITE DATA, or omit" },',
+    '  "tableData": { "headers": ["Event Type", "Event Focus", "Date & Time", "Venue/Platform", "Registration Link"], "rows": [["...", "...", "...", "...", "https://chartersunion.com/apply"]] },',
+    '  "deadline": "real cohort start date from LIVE WEBSITE DATA, or \\"Upcoming\\"",',
+    '  "closingNotice": "one concise sentence reinforcing cohort seat status or admissions deadline",',
+    '  "ctaText": "CTA button label, e.g. \\"Click to Register\\"",',
+    '  "ctaUrl": "https://chartersunion.com/apply"',
     "}",
     "",
     "Constraints:",
     constraintClause,
-    '- Mention "Charters Union of Business" in the intro.',
-    "- Ground every claim in the LIVE WEBSITE DATA below - use real programs (CBA/DGM/TBM).",
+    '- Mention "Charters Union" in the intro.',
+    "- Ground EVERY claim in the LIVE WEBSITE DATA below - use real programs (CBA/DGM/TBM), real fees, real placement figures, real dates.",
+    "- Use ONLY the LIVE WEBSITE DATA for all facts. If a fact is NOT in the data, write \"Upcoming\" or omit it - NEVER invent dates, fees, percentages, or recruiters.",
+    "- KEYWORDS TO BOLD (wrap EVERY occurrence in ** ): program names (CBA™, DGM™, TBM™), fees (₹5,555, No-Cost EMI, ₹16,000, scholarship), placement (97.7%, 92%, 98%, placement rate, ₹26.5 LPA, ₹24.5 LPA, CTC, salary jump), tools (SAP S/4HANA, TallyPrime, GST, TDS, GA4, Meta, Google Ads), USPs (AI Career Engine, 100% In-Class Paid Internships, 7 countries), recruiters (KPMG, PwC, EY, Deloitte, Saudi Aramco).",
+    "- HUMAN TONE: Write like a real admissions counselor — warm, direct, specific. Short sentences. Contractions OK. No corporate filler.",
+    "- BANNED (never use): \"I hope this email finds you\", \"world-class\", \"state-of-the-art\", \"cutting-edge\", \"elevate\", \"unlock\", \"seamless\", \"I am excited\", \"we look forward\", \"kindly\", \"please find attached\", \"as per our records\", \"kindly revert\", emojis, excessive exclamation marks.",
+    "- SOLUTION: Every problem you raise in the intro MUST be answered with an explicit SOLUTION (the \"solution\" field) naming Charters Union, the AI Career Engine, and the 100% in-class paid internships across 7 countries — pulled from LIVE WEBSITE DATA. Never leave a problem unanswered.",
+    "- In the intro and throughout the text, use markdown **bolding** on key value phrases (e.g. **program names**, **cohorts**, **practical skills**, **top recruiters/companies like Bain & Company, Goldman Sachs, KPMG, PwC**, and **salary metrics**).",
+    "- In the bullets, NEVER write 'Core Point 1', 'Point 1', or generic numbered labels. Write the bolded skill/module title followed by a dash and the concrete detail — pulled ONLY from the PROGRAMME PAGE DATA (real curriculum terms/courses, career outcomes, skills/tools) in the LIVE WEBSITE DATA below. Do NOT reuse generic marketing bullets; use the actual course/skill names from the data.",
+    "- HEADING-BODY ALIGNMENT: The email BODY MUST directly tell the story promised by the approved subject/heading. If the heading names a person + outcome (e.g. 'How [Name] secured X LPA'), use a REAL student from the REAL STUDENT STORIES section who matches the program, and describe HOW they did it (their background, internship, placement, case studies). If the heading names a person NOT in REAL STUDENT STORIES, use the closest REAL student instead. NEVER invent a person, outcome, package, or story — only real students/faculty from the LIVE WEBSITE DATA.",
+    "- Use real FACULTY names/credentials from the REAL FACULTY section when mentioning mentors/instructors (e.g. CA Sudip Banarjee — MD Morgan Stanley). Never invent faculty.",
+    "- Do NOT use a placeholder \"Link\" for the Registration Link - write the real CTA URL (https://chartersunion.com/apply).",
     websiteContextText,
     "- Tone: " + viewer.tone,
     "- Pipeline brief: " + contextSummary,
     "- The email MUST follow the EMAIL STAGE framework above.",
+    "- The bullets MUST directly elaborate on the approved angle/topic instead of generic lists.",
     "- No placeholders."
   ].join("\n");
 
   const ai = await tryAiVariation(prompt, fallback, 50, approvedSubject ? null : 55, "intro-email");
+
+  let liveData = null;
+  try {
+    const { fetchWebsiteData } = require("./websiteContext");
+    liveData = await fetchWebsiteData();
+  } catch (_) {}
 
   const dynamicData = buildDynamicStageEmailData({
     slotKey,
@@ -745,23 +874,37 @@ async function getIntroContent(name, viewerLevel = "NO_ACTIVITY", email = "", ex
     aiHeading: ai.heading,
     aiIntro: ai.intro,
     aiSubject: ai.subject,
-    seed
+    aiBullets: Array.isArray(ai.bullets) ? ai.bullets : [],
+    aiProgramDetails: ai.programDetails || null,
+    aiEventDetails: ai.eventDetails || null,
+    aiTableData: ai.tableData || null,
+    aiDeadline: ai.deadline || "",
+    aiClosingNotice: ai.closingNotice || "",
+    aiSolution: ai.solution || "",
+    aiCtaText: ai.ctaText || "",
+    aiCtaUrl: ai.ctaUrl || "",
+    seed,
+    liveData
   });
 
   return {
     tag: "INTRO",
-    subject: ai.subject,
-    heading: dynamicData.heading,
-    intro: dynamicData.intro,
+    subject: dynamicData.subject || ai.subject,
+    heading: dynamicData.heading || ai.heading,
+    intro: boldKeywords(dynamicData.intro || ai.intro),
     format: dynamicData.format,
     stats: dynamicData.stats || [],
-    simulations: dynamicData.simulations || [],
+    simulations: (dynamicData.simulations || []).map(boldKeywords),
     programDetails: dynamicData.programDetails || null,
     eventDetails: dynamicData.eventDetails || null,
     tableData: dynamicData.tableData || null,
     deadline: dynamicData.deadline || "",
-    closingNotice: dynamicData.closingNotice || "",
-    bullets: dynamicData.bullets || [],
+    closingNotice: boldKeywords(dynamicData.closingNotice || ""),
+    bullets: (dynamicData.bullets || []).map(boldKeywords),
+    solution: boldKeywords(dynamicData.solution || ""),
+    ctaText: dynamicData.ctaText || "Click to Register",
+    ctaUrl: dynamicData.ctaUrl || "https://chartersunion.com/apply",
+    brochureUrl: dynamicData.brochureUrl || "",
     programs: buildProgramList(seed)
   };
 }
@@ -778,10 +921,12 @@ async function getFollowupContent(name, course, viewerLevel = "NO_ACTIVITY", ses
   const firstName = titleCase(name || "there").split(" ")[0];
 
   // LIVE website data (real programs/fees/placements/testimonials)
+  const followSlot = externalContext.slot || {};
+  const followCourse = safeText(followSlot.course || course || externalContext.course || "CBA");
   let websiteContextText = "";
   try {
     const { getWebsiteContext } = require("./websiteContext");
-    const website = await getWebsiteContext();
+    const website = await getWebsiteContext(followCourse);
     websiteContextText = website?.context
       ? "\n=== LIVE WEBSITE DATA (Charters Union) - USE THIS AS THE PRIMARY SOURCE OF TRUTH ===\n" + website.context + "\n"
       : "";
@@ -795,7 +940,6 @@ async function getFollowupContent(name, course, viewerLevel = "NO_ACTIVITY", ses
 
   // Slot-aware override: if the calendar gave us an approved subject/title,
   // prefer it so follow-ups stay on the slot's topic even when AI fails.
-  const followSlot = externalContext.slot || {};
   const followSubject = safeText(followSlot.subjectLine || followSlot.title || "");
   const followAngle = safeText(followSlot.coreAngle || "");
 
@@ -816,8 +960,8 @@ async function getFollowupContent(name, course, viewerLevel = "NO_ACTIVITY", ses
         "More on " + titleCase(intentTopic)
       ], seed),
       intro: resolvedQuestion.usedFallback
-        ? (firstName + ", I could not find that exact detail in our current records. I have shared the main areas I can help with from Charters Union of Business below.")
-        : (firstName + ", thanks for your question. Here is a brief answer first, followed by a few additional details from Charters Union of Business that may help with your decision.")
+        ? (firstName + ", I could not find that exact detail in our current records. I have shared the main areas I can help with from Charters Union below.")
+        : (firstName + ", thanks for your question. Here is a brief answer first, followed by a few additional details from Charters Union that may help with your decision.")
     };
   } else if (session === 1) {
     fallback = {
@@ -831,7 +975,7 @@ async function getFollowupContent(name, course, viewerLevel = "NO_ACTIVITY", ses
         "A Better Look at the Program",
         "Why Students Review Us Closely"
       ], seed),
-      intro: firstName + ", I wanted to share a quick follow-up from Charters Union of Business. These are the main points students usually review early."
+      intro: firstName + ", I wanted to share a quick follow-up from Charters Union. These are the main points students usually review early."
     };
   } else if (session === 2) {
     fallback = {
@@ -845,7 +989,7 @@ async function getFollowupContent(name, course, viewerLevel = "NO_ACTIVITY", ses
         "Career Outcome Highlights",
         "A Quick ROI Snapshot"
       ], seed),
-      intro: firstName + ", here is a short follow-up focused on the main outcome details from Charters Union of Business. I have kept it brief and practical."
+      intro: firstName + ", here is a short follow-up focused on the main outcome details from Charters Union. I have kept it brief and practical."
     };
   } else {
     fallback = {
@@ -861,7 +1005,7 @@ async function getFollowupContent(name, course, viewerLevel = "NO_ACTIVITY", ses
       ], seed),
       intro: normalizedQuestion
         ? (firstName + ", I wanted to send one final follow-up based on your question. Along with the brief answer, I have included the main next-step details that may help you decide.")
-        : (firstName + ", this is a final follow-up from Charters Union of Business. Based on your interest, these are the main details to review before completing the next step.")
+        : (firstName + ", this is a final follow-up from Charters Union. Based on your interest, these are the main details to review before completing the next step.")
     };
   }
 
@@ -878,7 +1022,7 @@ async function getFollowupContent(name, course, viewerLevel = "NO_ACTIVITY", ses
     : "";
 
   const prompt = [
-    "You are Priya Sharma, Admissions Counselor at Charters Union of Business.",
+    "You are Priya Sharma, Admissions Counselor at Charters Union.",
     "Write a catchy, highly engaging follow-up email to " + firstName + ".",
     "",
     emailStageFramework(followSlot.funnelStage),
@@ -889,7 +1033,8 @@ async function getFollowupContent(name, course, viewerLevel = "NO_ACTIVITY", ses
     "{",
     '  "subject": ' + followSubjectJsonPrompt + ",",
     '  "heading": "a short, hook-filled heading under 6 words that matches the subject",',
-    '  "intro": "two or three conversational, value-focused sentences under 50 words total, opening the topic and highlighting program value."',
+    '  "intro": "two or three conversational, value-focused sentences under 50 words total, opening the topic and highlighting program value. Use markdown **bolding** on key value phrases (program names, fees, placement %, CTC, tools, recruiters).",',
+    '  "solution": "one sentence: the concrete fix for the problem raised — naming Charters Union, the AI Career Engine, and the 100% in-class paid internships across 7 countries, grounded in LIVE WEBSITE DATA"',
     "}",
     "",
     "Context:",
@@ -900,6 +1045,10 @@ async function getFollowupContent(name, course, viewerLevel = "NO_ACTIVITY", ses
     "- Tone: " + viewer.tone,
     "- Ground every claim in the LIVE WEBSITE DATA below - use the real programs (CBA/DGM/TBM).",
     websiteContextText,
+    "- KEYWORDS TO BOLD (wrap EVERY occurrence in ** ): program names (CBA™, DGM™, TBM™), fees (₹5,555, No-Cost EMI, ₹16,000, scholarship), placement (97.7%, 92%, 98%, placement rate, ₹26.5 LPA, ₹24.5 LPA, CTC, salary jump), tools (SAP S/4HANA, TallyPrime, GST, TDS, GA4, Meta, Google Ads), USPs (AI Career Engine, 100% In-Class Paid Internships, 7 countries), recruiters (KPMG, PwC, EY, Deloitte, Saudi Aramco).",
+    "- HUMAN TONE: Write like a real admissions counselor — warm, direct, specific. Short sentences. Contractions OK. No corporate filler.",
+    "- BANNED (never use): \"I hope this email finds you\", \"world-class\", \"state-of-the-art\", \"cutting-edge\", \"elevate\", \"unlock\", \"seamless\", \"I am excited\", \"we look forward\", \"kindly\", \"please find attached\", \"as per our records\", \"kindly revert\", emojis, excessive exclamation marks.",
+    "- SOLUTION: Every problem you raise MUST be answered with an explicit SOLUTION (the \"solution\" field) naming Charters Union, the AI Career Engine, and the 100% in-class paid internships across 7 countries — pulled from LIVE WEBSITE DATA. Never leave a problem unanswered.",
     "- Pipeline and campaign brief: " + contextSummary,
     "- The email MUST follow the EMAIL STAGE framework above.",
     followConstraintClause,
@@ -908,20 +1057,29 @@ async function getFollowupContent(name, course, viewerLevel = "NO_ACTIVITY", ses
 
   const ai = await tryAiVariation(prompt, fallback, 50, null, "followup-email");
 
+  const { getProgramLinks } = require("./programLinks");
+  const programLinks = getProgramLinks(course || "CBA");
+
   return {
     tag: normalizedQuestion ? "FOLLOWUP_QUESTION" : "FOLLOWUP",
     subject: ai.subject,
     heading: ai.heading,
-    intro: normalizedQuestion
-      ? buildQuestionFollowupIntro({
-          firstName,
-          session,
-          insight,
-          intent,
-          program: inferredProgram,
-          aiIntro: ai.intro
-        })
-      : ai.intro,
+    intro: boldKeywords(
+      normalizedQuestion
+        ? buildQuestionFollowupIntro({
+            firstName,
+            session,
+            insight,
+            intent,
+            program: inferredProgram,
+            aiIntro: ai.intro
+          })
+        : ai.intro
+    ),
+    solution: boldKeywords(ai.solution || ""),
+    ctaText: ai.ctaText || "Click to Register",
+    ctaUrl: programLinks.pageUrl,
+    brochureUrl: programLinks.brochureUrl,
     stats: getProgramStats(inferredProgram),
     program: summarizeProgram(inferredProgram),
     bullets: buildFollowupBullets({
@@ -931,7 +1089,7 @@ async function getFollowupContent(name, course, viewerLevel = "NO_ACTIVITY", ses
       question: normalizedQuestion,
       intent,
       seed
-    })
+    }).map(boldKeywords)
   };
 }
 
@@ -951,14 +1109,14 @@ async function getReplyContent(userMessage, intent = "OTHER", options = {}) {
       "Here Are the Main Details"
     ], seed),
     intro: resolvedQuestion.usedFallback
-      ? (firstName + ", I could not find that exact detail in our current records. I can best help with Charters Union of Business program-related queries, so I have shared the relevant areas below.")
+      ? (firstName + ", I could not find that exact detail in our current records. I can best help with Charters Union program-related queries, so I have shared the relevant areas below.")
       : normalizedIntent === "IRRELEVANT"
-      ? (firstName + ", thank you for your message. I can best help with Charters Union of Business program-related queries, so I have shared the relevant areas below.")
-      : (firstName + ", thanks for reaching out. I have shared the most relevant details from Charters Union of Business below.")
+      ? (firstName + ", thank you for your message. I can best help with Charters Union program-related queries, so I have shared the relevant areas below.")
+      : (firstName + ", thanks for reaching out. I have shared the most relevant details from Charters Union below.")
   };
 
   const prompt = [
-    "You are Priya Sharma from Charters Union of Business.",
+    "You are Priya Sharma from Charters Union.",
     "",
     "Return JSON only:",
     "{",

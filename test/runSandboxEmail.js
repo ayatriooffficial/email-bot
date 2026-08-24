@@ -7,12 +7,17 @@ async function main() {
   let course = process.env.SANDBOX_COURSE || "CBA";
   let delaySec = Number(process.env.SANDBOX_FAST_DELAY_SEC || 10);
   let name = process.env.SANDBOX_NAME || "Candidate";
+  let approvedOnly = false;
+  let stages = 6;
 
   for (const arg of args) {
     if (arg.startsWith("--email=")) targetEmail = arg.split("=")[1].trim();
     if (arg.startsWith("--course=")) course = arg.split("=")[1].trim().toUpperCase();
     if (arg.startsWith("--delay=")) delaySec = Number(arg.split("=")[1].trim());
     if (arg.startsWith("--name=")) name = arg.split("=")[1].trim();
+    if (arg.startsWith("--stages=")) stages = Number(arg.split("=")[1].trim());
+    if (arg === "--approvedOnly" || arg === "--approved" || arg === "--published") approvedOnly = true;
+    if (arg === "--single" || arg === "-1") stages = 1;
   }
 
   console.log(`======================================================`);
@@ -21,6 +26,7 @@ async function main() {
   console.log(`🎓 Course       : ${course}`);
   console.log(`⏱️ Fast Delay   : ${delaySec}s between emails`);
   console.log(`👤 Student Name : ${name}`);
+  console.log(`🎯 Mode         : ${approvedOnly ? "Approved/Published Campaigns Only" : `Full Drip Sequence (${stages} stages)`}`);
   console.log(`======================================================\n`);
 
   await runEmailSandboxCampaign({
@@ -28,6 +34,8 @@ async function main() {
     course,
     delaySec,
     name,
+    approvedOnly,
+    stages
   });
 
   // Keep process alive while sending in background

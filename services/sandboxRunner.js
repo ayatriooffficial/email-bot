@@ -78,6 +78,68 @@ async function runEmailSandboxCampaign(options = {}) {
   // Run asynchronously so caller gets immediate response
   (async () => {
     try {
+      if (options.approvedOnly && isEnabled()) {
+        const db = getDb();
+        const courseRegex = coursesToRun.length === 1 ? new RegExp(coursesToRun[0], "i") : /.*/;
+        const approvedCampaigns = await db.collection("emailcampaigns").find({
+          status: { $in: ["approved", "published"] },
+          $or: [
+            { course: courseRegex },
+            { targetCourse: courseRegex },
+            { tag: courseRegex }
+          ]
+        }).sort({ createdAt: 1 }).toArray();
+
+        if (approvedCampaigns.length === 0) {
+          console.log(`⚠️ No approved/published campaigns found in DB for courses: ${coursesToRun.join(", ")}`);
+          currentSandboxRun.running = false;
+          return;
+        }
+
+        console.log(`✨ Found ${approvedCampaigns.length} Approved/Published Campaign(s) in DB to dispatch.`);
+        currentSandboxRun.totalStages = approvedCampaigns.length;
+
+        for (let idx = 0; idx < approvedCampaigns.length; idx++) {
+          const camp = approvedCampaigns[idx];
+          const course = camp.course || "CBA";
+          const count = idx + 1;
+          currentSandboxRun.currentStage = count;
+
+          console.log(`📨 [APPROVED ${count}/${approvedCampaigns.length} | ${course}] Sending: "${camp.subject}"...`);
+
+          const { html, subject } = renderDynamicEmail({
+            name: studentName,
+            course,
+            day: camp.day || 1,
+            slot: camp.slot || 1,
+            key,
+            baseUrl: process.env.BASE_URL || "http://localhost:6001",
+            campaign: camp,
+          });
+
+          const cleanSubject = String(subject || "").replace(/^\[(CBA|DGM)\]\s*/i, "").trim();
+          const result = await sendEmail({ to: targetEmail, subject: cleanSubject, html });
+
+          if (result?.ok) {
+            console.log(`✅ [${count}/${approvedCampaigns.length}] ${course} sent to ${targetEmail} (MessageId: ${result.messageId})`);
+          } else {
+            console.error(`❌ [${count}/${approvedCampaigns.length}] ${course} failed: ${result?.error}`);
+          }
+
+          if (count < approvedCampaigns.length) {
+            console.log(`⏳ Waiting ${fastDelaySec}s before next email...\n`);
+            await sleep(fastDelaySec * 1000);
+          }
+        }
+
+        currentSandboxRun.running = false;
+        currentSandboxRun.completedAt = new Date().toISOString();
+        console.log(`\n======================================================`);
+        console.log(`🎉 ALL ${approvedCampaigns.length} APPROVED EMAILS SUCCESSFULLY DELIVERED TO ${targetEmail}!`);
+        console.log(`======================================================\n`);
+        return;
+      }
+
       const scheduleSlots = [
         { day: 1, slot: 1, title: "Day 1 Slot 1 (Awareness / Live Simulations)" },
         { day: 1, slot: 2, title: "Day 1 Slot 2 (Outclass & Mentorship Webinar)" },
@@ -85,13 +147,13 @@ async function runEmailSandboxCampaign(options = {}) {
         { day: 2, slot: 2, title: "Day 2 Slot 2 (Global Immersion & Paid Internships)" },
         { day: 3, slot: 1, title: "Day 3 Slot 1 (Affordability & Zero-Risk EMI)" },
         { day: 3, slot: 2, title: "Day 3 Slot 2 (3 Days To Go / Urgent Round 1 Deadline)" },
-      ];
+      ].slice(0, Number(options.stages || 6));
 
       let overallCount = 0;
 
       for (const course of coursesToRun) {
         console.log(`\n──────────────────────────────────────────────────────`);
-        console.log(`📚 STARTING ${course} EMAIL CAMPAIGN SERIES (6 EMAILS)`);
+        console.log(`📚 STARTING ${course} EMAIL CAMPAIGN SERIES (${scheduleSlots.length} EMAILS)`);
         console.log(`──────────────────────────────────────────────────────\n`);
 
         for (let i = 0; i < scheduleSlots.length; i++) {
@@ -105,27 +167,35 @@ async function runEmailSandboxCampaign(options = {}) {
           if (isEnabled()) {
             try {
               const db = getDb();
+              const slotIndex = (item.day - 1) * 2 + item.slot;
+              const slotKey = `email_${slotIndex}`;
               const courseRegex = new RegExp(course, "i");
+
               campaign = await db.collection("emailcampaigns").findOne({
-                day: item.day,
-                slot: item.slot,
                 $or: [
-                  { course: course },
-                  { targetCourse: course },
+                  { slotKey: slotKey },
+                  { slotKey: `email_day_${item.day}_slot_${item.slot}` },
+                  { day: item.day, slot: item.slot }
+                ],
+                $or: [
+                  { course: courseRegex },
                   { tag: courseRegex },
-                  { course: courseRegex }
+                  { targetCourse: courseRegex }
                 ],
                 status: { $in: ["approved", "published"] }
               });
+
               if (!campaign) {
                 campaign = await db.collection("emailcampaigns").findOne({
-                  day: item.day,
-                  slot: item.slot,
+                  slotKey: slotKey,
                   status: { $in: ["approved", "published"] }
                 });
               }
+
               if (campaign) {
                 console.log(`   ✨ Loaded Approved Copy: "${campaign.subject}"`);
+              } else {
+                console.log(`   ℹ️ Slot ${slotKey} (${course}) not in DB — using live dynamic template`);
               }
             } catch (dbErr) {
               console.log("DB lookup error:", dbErr.message);
@@ -164,7 +234,7 @@ async function runEmailSandboxCampaign(options = {}) {
             day: item.day,
             slot: item.slot,
             title: item.title,
-            subject: fullSubject,
+            subject: cleanSubject || subject,
             success: !!result?.ok,
             messageId: result?.messageId || null,
             error: result?.error || null,

@@ -1,13 +1,12 @@
 {
   "programs": [
     {
-      "id": "mba",
-      "name": "Master of Business Administration (MBA)",
-      "duration": "2 Years",
-      "format": "Full Time",
+      "id": "cba",
+      "name": "Certified Business Accountant (CBA™)",
+      "duration": "7 Months (~3 Months Foundation + 4 Months Paid Internship)",
+      "format": "On Campus",
       "start_date": "September 2026",
-      "eligibility": "Bachelor's Degree",
-
+      "eligibility": "12th/Undergraduate (B.Tech, B.Sc, B.Com, B.A., BBA, BCA). No age limit",
       "fees": {
         "emi_start": "₹5,555/month",
         "emi_duration": "8 months",
@@ -16,45 +15,43 @@
         "scholarship": "Up to ₹16,000",
         "seat_booking": "₹2000"
       },
-
       "placement": {
         "placement_rate": "95%",
-        "average_ctc": "26.5 LPA",
+        "highest_ctc": "12.5 LPA",
+        "average_ctc": "16 – 42 LPA",
         "salary_range": "16 – 42 LPA",
-        "salary_growth": "3.05x jump"
+        "salary_growth": "3.05x jump",
+        "internship_offers": ">2.7x per student"
       },
-
       "placement_support": [
-        "Resume building",
+        "100% in-class paid internships across 7 countries",
+        "AI Career Engine skill-gap scoring",
         "Mock interviews",
-        "Career coaching",
         "Placement drives & recruiter access"
       ],
-
       "global_exposure": [
         "United States",
+        "Canada",
+        "Saudi Arabia",
+        "Qatar",
         "Singapore",
-        "Dubai",
-        "Europe",
-        "Argentina"
+        "India"
       ],
-
       "career_roles": [
-        "Business Manager",
-        "Strategy Consultant",
-        "Operations Director",
-        "Entrepreneur"
+        "Corporate Accountant",
+        "Financial Analyst",
+        "Tax & Compliance Associate",
+        "Statutory Auditor",
+        "ERP Financial Consultant"
       ]
     },
-
     {
-      "id": "pgdm",
-      "name": "Post Graduate Diploma in Management (PGDM)",
-      "duration": "2 Years",
-      "format": "Full Time",
+      "id": "dgm",
+      "name": "DGM™ (Digital Growth & Marketing)",
+      "duration": "7 Months (~3 Months Foundation + 4 Months Paid Internship)",
+      "format": "On Campus",
       "start_date": "September 2026",
-      "eligibility": "Bachelor's Degree",
-
+      "eligibility": "12th/Undergraduate (B.Tech, B.Sc, B.Com, B.A., BBA, BCA). No age limit",
       "fees": {
         "emi_start": "₹5,555/month",
         "emi_duration": "8 months",
@@ -63,45 +60,41 @@
         "scholarship": "Up to ₹16,000",
         "seat_booking": "₹2000"
       },
-
       "placement": {
         "placement_rate": "92%",
         "average_ctc": "24.5 LPA",
         "salary_range": "15 – 40 LPA",
         "salary_growth": "2.5x hike"
       },
-
       "placement_support": [
         "100% placement assistance",
-        "Industry mentorship",
-        "Career guidance",
-        "Placement drives"
+        "AI-driven marketing analytics (GA4, Pixel)",
+        "Google/Meta Ads live campaigns",
+        "Industry mentorship"
       ],
-
       "global_exposure": [
-        "Singapore",
-        "Malaysia",
-        "Dubai",
         "United States",
-        "Europe"
+        "Canada",
+        "Saudi Arabia",
+        "Qatar",
+        "Singapore",
+        "India"
       ],
-
       "career_roles": [
-        "Management Trainee",
-        "Project Manager",
-        "Operations Manager",
-        "Marketing Manager"
+        "Performance Marketer",
+        "Growth Strategist",
+        "SEO & Content Lead",
+        "Marketing Analytics Specialist",
+        "Brand Manager"
       ]
     },
-
     {
-      "id": "executive",
-      "name": "Executive MBA (Product Growth Engineering)",
-      "duration": "18 Months",
-      "format": "Weekend Classes + Online",
-      "start_date": "July 2026",
-      "eligibility": "Minimum 3+ years work experience",
-
+      "id": "tbm",
+      "name": "TBM™ (Technology & Business Management)",
+      "duration": "18 Months (Weekend Classes)",
+      "format": "Weekend Classes",
+      "start_date": "January 2026",
+      "eligibility": "3+ Years Experience",
       "fees": {
         "emi_start": "₹5,555/month",
         "emi_duration": "8 months",
@@ -110,28 +103,24 @@
         "scholarship": "Up to ₹16,000",
         "seat_booking": "₹2000"
       },
-
-      "career_growth": {
-        "promotion_rate": "98%",
+      "placement": {
+        "placement_rate": "98%",
         "average_ctc": "38.5 LPA",
         "salary_range": "28 – 65 LPA",
         "salary_growth": "1.8x increase"
       },
-
-      "features": [
-        "Weekend classes for working professionals",
-        "CXO mentorship & executive networking",
-        "Continue job while studying",
-        "Strategic leadership training"
+      "placement_support": [
+        "Executive networking",
+        "CXO mentorship",
+        "AI workflow training",
+        "Tech leadership placement"
       ],
-
       "global_exposure": [
         "United States",
         "Dubai",
         "Singapore",
         "Europe"
       ],
-
       "career_roles": [
         "Senior Manager",
         "Director",

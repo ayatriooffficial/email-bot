@@ -29,8 +29,38 @@ function esc(str) {
     .replace(/"/g, "&quot;");
 }
 
+const BOLD_KEYWORDS = [
+  "Charters Union of Business", "Charters Union", "CBA™", "DGM™", "TBM™", "CBA", "DGM", "TBM",
+  "Certified Business Accountant", "Digital Growth & Marketing", "Technology & Business Management",
+  "AI Career Engine", "experiential learning", "hands-on simulations", "real-world simulations",
+  "100% In-Class Paid Internships", "in-class paid internships", "SAP S/4HANA", "TallyPrime",
+  "GST", "TDS", "GA4", "Meta", "Google Ads", "ROAS", "KPMG", "PwC", "EY", "Deloitte",
+  "Saudi Aramco", "₹5,555", "₹16,000", "No-Cost EMI", "scholarship", "Scholarship",
+  "97.7%", "92%", "98%", "95%", "placement rate", "Placement Rate", "26.5 LPA", "24.5 LPA",
+  "38.5 LPA", "CTC", "salary jump", "Salary Jump"
+];
+
+function boldKeywords(text) {
+  if (!text) return text;
+  let out = String(text);
+  for (const kw of BOLD_KEYWORDS) {
+    const needsWordBoundary = kw.replace(/[^a-zA-Z0-9]/g, "").length <= 4;
+    const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const pattern = needsWordBoundary ? `(?<![\\w*])${escaped}(?![\\w])` : escaped;
+    const re = new RegExp(`(?<!\\*)\\*?${pattern}\\*?(?!\\*)`, "gi");
+    out = out.replace(re, (m) => {
+      const clean = m.replace(/\*/g, "").trim();
+      if (!clean) return m;
+      return `**${clean}**`;
+    });
+  }
+  out = out.replace(/\*\*(\*+)/g, "**").replace(/(\*+)\*\*/g, "**");
+  return out;
+}
+
 function formatRichText(text) {
-  const parts = String(text || "").split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g).filter(Boolean);
+  const bolded = boldKeywords(text);
+  const parts = String(bolded || "").split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g).filter(Boolean);
 
   return parts.map(part => {
     if (/^\*\*[^*]+\*\*$/.test(part)) {
@@ -54,7 +84,7 @@ function baseWrapper(title, bannerImg, innerHtml, key = "", baseUrl = BASE_URL) 
   const bannerHtml = `
   <tr>
     <td style="background:#ffffff;border-bottom:2px solid #b01b2e;padding:20px 24px 16px;text-align:center;">
-      <img src="cid:charters_logo" alt="Charters Union of Business" style="display:inline-block;max-width:320px;width:100%;height:auto;border:0;">
+      <img src="cid:charters_logo" alt="Charters Union" style="display:inline-block;max-width:320px;width:100%;height:auto;border:0;">
     </td>
   </tr>`;
 
@@ -83,7 +113,7 @@ function baseWrapper(title, bannerImg, innerHtml, key = "", baseUrl = BASE_URL) 
         </tr>
         <tr>
           <td style="padding:22px 32px;text-align:center;background:#f8f9fa;">
-            <p style="margin:0 0 8px;font-size:13px;color:#586069;font-weight:bold;">Charters Union of Business</p>
+            <p style="margin:0 0 8px;font-size:13px;color:#586069;font-weight:bold;">Charters Union</p>
             <p style="margin:0 0 10px;font-size:12px;color:#6a737d;">
               <a href="${applyUrl}" style="color:#586069;text-decoration:none;margin:0 6px;">CBA™ Accounting</a> |
               <a href="${applyUrl}" style="color:#586069;text-decoration:none;margin:0 6px;">DGM™ Digital Growth</a> |
@@ -93,7 +123,7 @@ function baseWrapper(title, bannerImg, innerHtml, key = "", baseUrl = BASE_URL) 
               Global Immersion: India · USA · Canada · Dubai · Saudi Arabia · Qatar · Singapore
             </p>
             <p style="margin:0;font-size:11px;color:#959da5;">
-              © 2026 Charters Union of Business. All Rights Reserved.<br/>
+              © 2026 Charters Union. All Rights Reserved.<br/>
               <a href="${unsubLink}" style="color:#959da5;text-decoration:underline;">Unsubscribe</a> | 
               <a href="${WEBSITE_BASE_URL}/privacy-policy" style="color:#959da5;text-decoration:underline;">Privacy Policy</a>
             </p>
@@ -118,8 +148,8 @@ function renderSimulationEmail({ name = "Student", course = "CBA", key = "", bas
   const isDGM = String(course).toUpperCase().includes("DGM") || String(course).toUpperCase().includes("MARKETING");
 
   const programName = isDGM ? "Digital Growth & Marketing (DGM™)" : "Certified Business Accountant (CBA™ / MBA)";
-  const feeInfo = isDGM ? "INR 35,000 – 50,000 | No-Cost EMI from INR 5,555/mo" : "INR 35,000 – 50,000 | No-Cost EMI from INR 5,555/mo";
-  const scholarshipInfo = "Up to INR 16,000 (Round 1 Intake)";
+  const feeInfo = "Flexible No-Cost EMI options available";
+  const scholarshipInfo = "Round 1 Merit Scholarships Available";
 
   const simulations = isDGM ? [
     "<strong>Performance Advertising:</strong> Run live Meta & Google ad campaigns with real budgets & ROAS targets",
@@ -214,8 +244,8 @@ function renderUrgencyEmail({ name = "Student", course = "CBA", key = "", baseUr
     </p>
     <ul style="margin:0 0 18px;padding-left:20px;line-height:1.6;color:#333;">
       <li style="margin-bottom:6px;"><strong>Priority consideration</strong> in the placement & corporate allocation process</li>
-      <li style="margin-bottom:6px;">Access to <strong>exclusive scholarship opportunities</strong> up to ₹16,000</li>
-      <li style="margin-bottom:6px;">Zero-risk seat booking locked at just <strong>₹2,000</strong></li>
+      <li style="margin-bottom:6px;">Access to <strong>exclusive scholarship opportunities</strong> for Round 1 intake</li>
+      <li style="margin-bottom:6px;">Zero-risk priority seat booking</li>
     </ul>
 
     <p style="margin:20px 0 10px;font-size:15px;font-weight:bold;color:#111;">
@@ -277,7 +307,7 @@ function renderWebinarEmail({ name = "Student", course = "CBA", key = "", baseUr
     </p>
 
     <p style="margin:0 0 18px;font-size:15px;color:#24292e;line-height:1.6;">
-      <strong>Industry Mentors & Admissions Leadership</strong> will host this session. They will be joined by recent graduates placed at <strong>KPMG, PwC, Saudi Aramco, and top digital agencies</strong> earning an average of <strong>₹26.5 LPA</strong> (3.05x salary jump).
+      <strong>Industry Mentors & Admissions Leadership</strong> will host this session. They will be joined by recent graduates placed at <strong>KPMG, PwC, Saudi Aramco, and top corporate employers</strong> earning verified high-growth CTCs.
     </p>
 
     <p style="margin:20px 0 10px;font-size:15px;font-weight:bold;color:#111;">
@@ -395,13 +425,18 @@ function renderTableEmail({ name = "Student", course = "CBA", key = "", baseUrl 
    RENDER EXACT APPROVED CAMPAIGN EMAIL (Masters' Union Clean B&W Style with Red Accents)
 ====================================================================== */
 function renderCampaignEmail(campaign, { name = "Student", course = "CBA", key = "", baseUrl = BASE_URL }) {
-  const applyUrl = "https://chartersunion.com/apply";
+  const { getProgramLinks, getPageUrl } = require("../services/programLinks");
+  const programLinks = getProgramLinks(course || campaign.course);
+  const applyUrl = campaign.ctaUrl || programLinks.pageUrl;
+  const ctaText = campaign.ctaText || "Click to Register";
+  const brochureUrl = campaign.brochureUrl || programLinks.brochureUrl;
   const isDGM = (course || campaign.course || campaign.tag || "").toUpperCase().includes("DGM") || (course || "").toUpperCase().includes("MARKETING");
   const programName = isDGM ? "Digital Growth & Marketing (DGM™)" : "Certified Business Accountant (CBA™ / MBA)";
-  
-  const subject = campaign.subject || (isDGM ? "Degree took 3 yrs. Digital marketing interviews take 30 min" : "Degree took 3 yrs. Accounting interviews take 30 min");
-  const intro = campaign.intro || `We are excited to announce that admissions are now open for the **${programName}**, where students explore hands-on corporate workflows through live simulations and paid internships.`;
-  const heading = campaign.heading || "Experience Careers Through Live Simulations:";
+
+  const subject = campaign.subject || "";
+  const intro = campaign.intro || "";
+  const heading = campaign.heading || "";
+  const solution = campaign.solution || "";
   const bullets = Array.isArray(campaign.bullets) ? campaign.bullets : [];
   const simulations = Array.isArray(campaign.simulations) ? campaign.simulations : [];
   const programDetails = campaign.programDetails || null;
@@ -410,71 +445,83 @@ function renderCampaignEmail(campaign, { name = "Student", course = "CBA", key =
   const closingNotice = campaign.closingNotice || "";
   const format = campaign.format || "simulation";
 
+  // DIRECT chartersunion.com links (program-specific) — NOT localhost trackers.
+  const ctaHref = campaign.ctaUrl || getPageUrl(course || campaign.course, "page");
+  const brochureHref = campaign.brochureUrl || getPageUrl(course || campaign.course, "brochure");
+  const placementHref = getPageUrl(course || campaign.course, "placement"); // https://chartersunion.com/careers
+
   let middleHtml = "";
 
-  // 1. SIMULATION (Image 5 Style: Clean Underlined Heading + Clean Numbered List + Details)
+function cleanBulletText(str) {
+  return String(str || "")
+    .replace(/^\d+[\.\)]\s*/, "") // remove leading "1. " or "1) "
+    .replace(/^(Core\s*Point\s*\d+:?|Point\s*\d+:?)\s*/i, "") // strip "Core Point 1:"
+    .trim();
+}
+
+  // 1. SIMULATION (Clean Underlined Heading + Numbered List + Details)
   if (format === "simulation") {
-    const simList = simulations.length > 0 ? simulations : bullets;
-    middleHtml = `
-      <p style="margin:22px 0 10px;font-size:15px;font-weight:bold;color:#111111;text-decoration:underline;">
-        <u>${heading}</u>
-      </p>
-
-      <ol style="margin:8px 0 20px;padding-left:22px;color:#222222;line-height:1.7;font-size:14px;">
-        ${simList.map(s => {
-          let cleanStr = String(s || "").trim();
-          cleanStr = cleanStr.replace(/^\d+\.\s*/, ""); // remove leading number if present
-          return `<li style="margin-bottom:8px;">${formatRichText(cleanStr)}</li>`;
-        }).join("")}
-      </ol>
-
+    const rawList = simulations.length > 0 ? simulations : bullets;
+    const simList = rawList.map(cleanBulletText).filter(Boolean);
+    const detailsBlock = programDetails && Object.keys(programDetails).length ? `
       <p style="margin:22px 0 8px;font-size:15px;font-weight:bold;color:#111111;text-decoration:underline;">
         <u>Programme Details:</u>
       </p>
-
       <div style="margin:8px 0 22px;font-size:14px;color:#222222;line-height:1.8;">
-        <div><strong>Dates:</strong> ${programDetails?.duration || "Upcoming Cohort (7 Months: 3 Months Foundation + 4 Months In-Class Paid Internship)"}</div>
-        <div><strong>Mode:</strong> ${programDetails?.mode || "In-Class (Kolkata Hub) / Hybrid (Live Supervised Labs)"}</div>
-        <div><strong>Eligibility:</strong> ${programDetails?.eligibility || "Final-Year Students / Graduates / Working Professionals"}</div>
-        <div><strong>Fee:</strong> ${programDetails?.feeFinancing || "INR 35,000 – 50,000 | No-Cost EMI from INR 5,555/mo"}</div>
-        <div><strong>Scholarship:</strong> ${programDetails?.scholarship || "Up to INR 16,000 (Round 1 Intake)"}</div>
+        ${programDetails?.duration ? `<div><strong>Dates:</strong> ${esc(programDetails.duration)}</div>` : ""}
+        ${programDetails?.mode ? `<div><strong>Mode:</strong> ${esc(programDetails.mode)}</div>` : ""}
+        ${programDetails?.eligibility ? `<div><strong>Eligibility:</strong> ${esc(programDetails.eligibility)}</div>` : ""}
+        ${programDetails?.feeFinancing ? `<div><strong>Fee:</strong> ${esc(programDetails.feeFinancing)}</div>` : ""}
+        ${programDetails?.scholarship ? `<div><strong>Scholarship:</strong> ${esc(programDetails.scholarship)}</div>` : ""}
       </div>
-    `;
-  } else if (format === "table") {
-    // 2. TABLE FORMAT (Image 6 Style: Clean Black 1px Solid Border Table + Red Links)
-    const headers = tableData?.headers || ["Event Type", "Event", "Date & Time", "Venue/Platform", "Registration Link"];
-    const rows = tableData?.rows || [
-      ["Admissions Webinar", isDGM ? "Inside the Curriculum for DGM with GrowthX & Meta Pathways" : "Inside the Curriculum for CBA with CA/CFA Pathways", "14th January, 7 PM – 8 PM", "Zoom", "Link"],
-      ["Campus Visit", isDGM ? "Campus Tour & Live Performance Lab Walkthrough" : "Campus Tour & Live ERP Lab Walkthrough", "17th January, 11 AM – 1 PM", "Kolkata Hub / Zoom", "Link"],
-      ["Admissions Webinar", isDGM ? "Agency vs Brand Roles: What is better for you?" : "Corporate vs Consulting: What is better for you?", "18th January, 11 AM – 12 PM", "Zoom", "Link"]
-    ];
+    ` : "";
 
     middleHtml = `
-      <p style="margin:22px 0 10px;font-size:15px;font-weight:bold;color:#111111;text-decoration:underline;">
-        <u>${heading}</u>
-      </p>
+      ${heading ? `
+        <p style="margin:22px 0 10px;font-size:15px;font-weight:bold;color:#111111;text-decoration:underline;">
+          <u>${esc(heading)}</u>
+        </p>
+      ` : ""}
+      ${simList.length > 0 ? `
+        <ol style="margin:8px 0 20px;padding-left:22px;color:#222222;line-height:1.7;font-size:14px;">
+          ${simList.map(s => `<li style="margin-bottom:8px;">${formatRichText(s)}</li>`).join("")}
+        </ol>
+      ` : ""}
+      ${detailsBlock}
+    `;
+  } else if (format === "table") {
+    // 2. TABLE FORMAT (Clean Black 1px Solid Border Table + Red Links)
+    const headers = tableData?.headers || [];
+    const rows = tableData?.rows || [];
 
-      <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;border:1px solid #000000;margin:16px 0 20px;font-size:13px;color:#000000;background:#ffffff;">
-        <thead>
-          <tr style="background:#ffffff;">
-            ${headers.map(h => `<th style="border:1px solid #000000;padding:10px 8px;font-weight:bold;color:#000000;text-align:center;font-size:13px;">${esc(h)}</th>`).join("")}
-          </tr>
-        </thead>
-        <tbody>
-          ${rows.map(r => `
-            <tr>
-              <td style="border:1px solid #000000;padding:10px 8px;font-weight:600;color:#111111;text-align:center;font-size:13px;">${esc(r[0])}</td>
-              <td style="border:1px solid #000000;padding:10px 10px;color:#222222;font-size:13px;">${esc(r[1])}</td>
-              <td style="border:1px solid #000000;padding:10px 8px;color:#222222;text-align:center;font-size:13px;white-space:nowrap;">${esc(r[2])}</td>
-              <td style="border:1px solid #000000;padding:10px 8px;color:#222222;text-align:center;font-size:13px;">${esc(r[3])}</td>
-              <td style="border:1px solid #000000;padding:10px 8px;text-align:center;font-size:13px;white-space:nowrap;">
-                <a href="${applyUrl}" style="color:#b01b2e;font-weight:bold;text-decoration:underline;">Link</a>
-              </td>
+    middleHtml = `
+      ${heading ? `
+        <p style="margin:22px 0 10px;font-size:15px;font-weight:bold;color:#111111;text-decoration:underline;">
+          <u>${esc(heading)}</u>
+        </p>
+      ` : ""}
+      ${rows.length > 0 ? `
+        <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;border:1px solid #000000;margin:16px 0 20px;font-size:13px;color:#000000;background:#ffffff;">
+          <thead>
+            <tr style="background:#ffffff;">
+              ${headers.map(h => `<th style="border:1px solid #000000;padding:10px 8px;font-weight:bold;color:#000000;text-align:center;font-size:13px;">${esc(h)}</th>`).join("")}
             </tr>
-          `).join("")}
-        </tbody>
-      </table>
-
+          </thead>
+          <tbody>
+            ${rows.map(r => `
+              <tr>
+                <td style="border:1px solid #000000;padding:10px 8px;font-weight:600;color:#111111;text-align:center;font-size:13px;">${esc(r[0])}</td>
+                <td style="border:1px solid #000000;padding:10px 10px;color:#222222;font-size:13px;">${esc(r[1])}</td>
+                <td style="border:1px solid #000000;padding:10px 8px;color:#222222;text-align:center;font-size:13px;white-space:nowrap;">${esc(r[2])}</td>
+                <td style="border:1px solid #000000;padding:10px 8px;color:#222222;text-align:center;font-size:13px;">${esc(r[3])}</td>
+                <td style="border:1px solid #000000;padding:10px 8px;text-align:center;font-size:13px;white-space:nowrap;">
+                  <a href="${applyUrl}" style="color:#b01b2e;font-weight:bold;text-decoration:underline;">${esc(r[4] || "Register")}</a>
+                </td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      ` : ""}
       ${bullets.length > 0 ? `
         <ul style="margin:14px 0 20px;padding-left:20px;color:#222222;line-height:1.7;font-size:14px;">
           ${bullets.map(b => `<li style="margin-bottom:6px;">${formatRichText(b)}</li>`).join("")}
@@ -484,50 +531,62 @@ function renderCampaignEmail(campaign, { name = "Student", course = "CBA", key =
   } else if (format === "webinar") {
     // 3. WEBINAR / MASTERCLASS
     middleHtml = `
-      <p style="margin:22px 0 10px;font-size:15px;font-weight:bold;color:#111111;text-decoration:underline;">
-        <u>${heading}</u>
-      </p>
-
-      <p style="margin:8px 0 16px;font-size:14px;color:#222222;line-height:1.7;">
-        <strong>Date &amp; Time:</strong> ${eventDetails?.date || "Upcoming Cohort Briefing"} (${eventDetails?.time || "10:00 AM – 11:30 AM"})<br/>
-        <strong>Platform:</strong> ${eventDetails?.platform || "Campus & Live Interactive Zoom"}<br/>
-        <strong>Session Topic:</strong> ${eventDetails?.topic || ("Inside the Curriculum: Real-world mastery for " + programName)}
-      </p>
-
-      <p style="margin:18px 0 8px;font-size:15px;font-weight:bold;color:#111111;">
-        In this session we will cover:
-      </p>
-      <ul style="margin:8px 0 20px;padding-left:20px;color:#222222;line-height:1.7;font-size:14px;">
-        ${bullets.map(b => `<li style="margin-bottom:6px;">${formatRichText(b)}</li>`).join("")}
-      </ul>
+      ${heading ? `
+        <p style="margin:22px 0 10px;font-size:15px;font-weight:bold;color:#111111;text-decoration:underline;">
+          <u>${esc(heading)}</u>
+        </p>
+      ` : ""}
+      ${eventDetails && Object.keys(eventDetails).length ? `
+        <p style="margin:8px 0 16px;font-size:14px;color:#222222;line-height:1.7;">
+          ${eventDetails?.date ? `<strong>Date &amp; Time:</strong> ${esc(eventDetails.date)}${eventDetails?.time ? ` (${esc(eventDetails.time)})` : ""}<br/>` : ""}
+          ${eventDetails?.platform ? `<strong>Platform:</strong> ${esc(eventDetails.platform)}<br/>` : ""}
+          ${eventDetails?.topic ? `<strong>Session Topic:</strong> ${esc(eventDetails.topic)}` : ""}
+        </p>
+      ` : ""}
+      ${bullets.length > 0 ? `
+        <p style="margin:18px 0 8px;font-size:15px;font-weight:bold;color:#111111;">
+          In this session we will cover:
+        </p>
+        <ul style="margin:8px 0 20px;padding-left:20px;color:#222222;line-height:1.7;font-size:14px;">
+          ${bullets.map(b => `<li style="margin-bottom:6px;">${formatRichText(b)}</li>`).join("")}
+        </ul>
+      ` : ""}
     `;
   } else if (format === "urgency" || format === "final_call") {
     // 4. URGENCY / CLOSING NOTICE
     middleHtml = `
-      <p style="margin:22px 0 10px;font-size:15px;font-weight:bold;color:#111111;text-decoration:underline;">
-        <u>${heading}</u>
-      </p>
-
-      <p style="margin:8px 0 16px;font-size:14px;color:#222222;line-height:1.7;">
-        ${closingNotice ? formatRichText(closingNotice) : "Round 1 Admissions for Charters Union will officially close this week. All remaining corporate placement seats are allocated on a first-interview basis."}
-      </p>
-
-      <p style="margin:18px 0 8px;font-size:15px;font-weight:bold;color:#111111;">
-        Important Next-Step Checklist:
-      </p>
-      <ul style="margin:8px 0 20px;padding-left:20px;color:#222222;line-height:1.7;font-size:14px;">
-        ${bullets.map(b => `<li style="margin-bottom:6px;">${formatRichText(b)}</li>`).join("")}
-      </ul>
+      ${heading ? `
+        <p style="margin:22px 0 10px;font-size:15px;font-weight:bold;color:#111111;text-decoration:underline;">
+          <u>${esc(heading)}</u>
+        </p>
+      ` : ""}
+      ${closingNotice ? `
+        <p style="margin:8px 0 16px;font-size:14px;color:#222222;line-height:1.7;">
+          ${formatRichText(closingNotice)}
+        </p>
+      ` : ""}
+      ${bullets.length > 0 ? `
+        <p style="margin:18px 0 8px;font-size:15px;font-weight:bold;color:#111111;">
+          Important Next-Step Checklist:
+        </p>
+        <ul style="margin:8px 0 20px;padding-left:20px;color:#222222;line-height:1.7;font-size:14px;">
+          ${bullets.map(b => `<li style="margin-bottom:6px;">${formatRichText(b)}</li>`).join("")}
+        </ul>
+      ` : ""}
     `;
   } else {
     // 5. CASE STUDY / GENERAL
     middleHtml = `
-      <p style="margin:22px 0 10px;font-size:15px;font-weight:bold;color:#111111;text-decoration:underline;">
-        <u>${heading}</u>
-      </p>
-      <ul style="margin:8px 0 20px;padding-left:20px;color:#222222;line-height:1.7;font-size:14px;">
-        ${bullets.map(b => `<li style="margin-bottom:6px;">${formatRichText(b)}</li>`).join("")}
-      </ul>
+      ${heading ? `
+        <p style="margin:22px 0 10px;font-size:15px;font-weight:bold;color:#111111;text-decoration:underline;">
+          <u>${esc(heading)}</u>
+        </p>
+      ` : ""}
+      ${bullets.length > 0 ? `
+        <ul style="margin:8px 0 20px;padding-left:20px;color:#222222;line-height:1.7;font-size:14px;">
+          ${bullets.map(b => `<li style="margin-bottom:6px;">${formatRichText(b)}</li>`).join("")}
+        </ul>
+      ` : ""}
     `;
   }
 
@@ -547,7 +606,7 @@ function renderCampaignEmail(campaign, { name = "Student", course = "CBA", key =
         <!-- Official Logo Header Image with Clean Red Divider -->
         <tr>
           <td style="background:#ffffff;border-bottom:2px solid #b01b2e;padding:20px 24px 16px;text-align:center;">
-            <img src="cid:charters_logo" alt="Charters Union of Business" style="display:inline-block;max-width:320px;width:100%;height:auto;border:0;" />
+            <img src="cid:charters_logo" alt="Charters Union" style="display:inline-block;max-width:320px;width:100%;height:auto;border:0;" />
           </td>
         </tr>
 
@@ -564,26 +623,70 @@ function renderCampaignEmail(campaign, { name = "Student", course = "CBA", key =
             <!-- Dynamic Middle Section -->
             ${middleHtml}
 
+            ${solution ? `
+              <div style="margin:18px 0 8px;padding:16px 18px;background:#faf5f0;border-left:4px solid #b01b2e;border-radius:4px;">
+                <p style="margin:0 0 6px;font-size:14px;font-weight:bold;color:#111111;">The Solution</p>
+                <p style="margin:0;font-size:14px;color:#222222;line-height:1.6;">${formatRichText(solution)}</p>
+              </div>
+            ` : ""}
+
             <p style="margin:16px 0 20px;font-size:14px;color:#333333;">
-              Check out the Programme Brochure <a href="${applyUrl}" style="color:#b01b2e;text-decoration:underline;font-weight:bold;">here</a>.
+              Check out the Programme Brochure <a href="${brochureHref}" style="color:#b01b2e;text-decoration:underline;font-weight:bold;">here</a>.
             </p>
 
             <!-- Clean Red Border CTA Button -->
             <div style="text-align:center;margin:28px 0 24px;">
-              <a href="${applyUrl}" style="display:inline-block;padding:10px 32px;background:#ffffff;border:1.5px solid #b01b2e;color:#b01b2e;font-weight:bold;font-size:14px;text-decoration:none;border-radius:4px;letter-spacing:0.5px;">
-                Click to Register
+              <a href="${ctaHref}" style="display:inline-block;padding:10px 32px;background:#ffffff;border:1.5px solid #b01b2e;color:#b01b2e;font-weight:bold;font-size:14px;text-decoration:none;border-radius:4px;letter-spacing:0.5px;">
+                ${esc(ctaText)}
               </a>
             </div>
 
-            <!-- Helpline and Footer -->
+            <!-- Helpline -->
             <p style="margin:24px 0 8px;font-size:13px;color:#444444;line-height:1.6;">
               For any queries, please reach out to us at <a href="mailto:${SUPPORT_EMAIL}" style="color:#b01b2e;text-decoration:underline;">${SUPPORT_EMAIL}</a> or call <strong style="color:#b01b2e;">${HELPLINE_PHONE}</strong>.
             </p>
 
-            <p style="margin:18px 0 0;font-size:14px;color:#222222;line-height:1.5;">
+            <!-- Closing (ABOVE footer, below body) -->
+            <p style="margin:18px 0 24px;font-size:14px;color:#222222;line-height:1.5;">
               Warm regards,<br/>
               <strong>Charters Union Admissions</strong>
             </p>
+
+            <!-- Footer (ALWAYS at the very bottom, below the closing) -->
+            <div style="margin:0;padding:18px 20px 14px;background:#ffffff;border-top:2px solid #b01b2e;">
+              <!-- Dive Deeper line -->
+              <div style="font-size:12px;color:#8a8a8a;letter-spacing:0.6px;text-transform:uppercase;margin-bottom:10px;">
+                Dive Deeper into our Undergraduate Programmes
+              </div>
+              <!-- CBA | DGM | TBM -->
+              <div style="font-size:13px;color:#444444;font-weight:600;margin-bottom:10px;">
+                <a href="https://chartersunion.com/certified-business-accountant" style="color:#b01b2e;text-decoration:none;">CBA™</a>
+                <span style="color:#cccccc;margin:0 8px;">|</span>
+                <a href="https://chartersunion.com/digital-growth-&-marketing" style="color:#b01b2e;text-decoration:none;">DGM™</a>
+                <span style="color:#cccccc;margin:0 8px;">|</span>
+                <a href="https://chartersunion.com/technology-&-business-management" style="color:#b01b2e;text-decoration:none;">TBM™</a>
+              </div>
+              <!-- Placement / Careers + Apply -->
+              <div style="font-size:12px;color:#666666;margin-bottom:12px;">
+                <a href="${placementHref}" style="color:#b01b2e;text-decoration:underline;">Placement &amp; Careers</a>
+                <span style="color:#cccccc;margin:0 8px;">|</span>
+                <a href="https://chartersunion.com/apply" style="color:#b01b2e;text-decoration:underline;">Apply Now</a>
+              </div>
+              <!-- Finishing line -->
+              <div style="font-size:12px;color:#8a8a8a;font-style:italic;padding-top:10px;border-top:1px solid #e8e6e1;margin-bottom:8px;">
+                Your career deserves a real start. Join Charters Union and build it.
+              </div>
+              <!-- Copyright + legal -->
+              <div style="font-size:11px;color:#9a9a9a;line-height:1.7;">
+                Copyright © 2026 Charters' Union. All Rights Reserved.
+                <span style="color:#cccccc;margin:0 6px;">|</span>
+                <a href="https://chartersunion.com/privacy-policy" style="color:#9a9a9a;text-decoration:underline;">Privacy Policy</a>
+                <span style="color:#cccccc;margin:0 6px;">|</span>
+                <a href="https://chartersunion.com/terms-and-conditions" style="color:#9a9a9a;text-decoration:underline;">Terms &amp; Conditions</a>
+                <span style="color:#cccccc;margin:0 6px;">|</span>
+                <a href="https://chartersunion.com/privacy-policy" style="color:#9a9a9a;text-decoration:underline;">Cookie Policy</a>
+              </div>
+            </div>
 
           </td>
         </tr>
@@ -617,9 +720,34 @@ function renderDynamicEmail({ name = "Student", course = "CBA", day = 1, slot = 
   return renderCampaignEmail(stageData, { name, course, key, baseUrl });
 }
 
+/* ── Legacy aliases used by live-send paths (emailCampaign/emailScheduler/emailReplyEngine) ── */
+function renderIntroEmail(name, email, baseUrl, viewerLevel, course, stage, day, slot) {
+  return renderDynamicEmail({ name, course, day, slot, baseUrl });
+}
+
+function renderFollowupEmail(name, email, baseUrl, viewerLevel, course, session) {
+  return renderDynamicEmail({ name, course, day: Math.min(3, session || 1), slot: 2, baseUrl });
+}
+
+function renderReplyEmail(body, userKey, intent, baseUrl, opts = {}) {
+  const campaign = {
+    subject: "Your query — Charters Union",
+    heading: "Reply from Charters Union",
+    intro: body || "",
+    bullets: [],
+    format: "case_study",
+    ctaText: "Click to Register",
+    ctaUrl: "https://chartersunion.com/apply"
+  };
+  return renderCampaignEmail(campaign, { name: opts.name || "Student", course: opts.course || "CBA", key: "", baseUrl });
+}
+
 module.exports = {
   renderDynamicEmail,
   renderCampaignEmail,
+  renderIntroEmail,
+  renderFollowupEmail,
+  renderReplyEmail,
   renderSimulationEmail,
   renderUrgencyEmail,
   renderWebinarEmail,

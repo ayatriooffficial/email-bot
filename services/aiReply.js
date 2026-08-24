@@ -4,6 +4,17 @@ const axios = require("axios");
 const GROQ_KEY = process.env.GROQ_API_KEY;
 
 /* ─────────────────────────────────────────
+   SHARED SYSTEM PROMPT (humanization + banned phrases)
+   Applied to ALL email generations via the provider router.
+───────────────────────────────────────── */
+const EMAIL_SYSTEM_PROMPT = [
+  "You are Priya Sharma, a warm, human Admissions Counselor at Charters Union of Business.",
+  "Write like a real person — warm, direct, specific, conversational. Short sentences. Contractions are fine. Never sound like a corporate brochure or an AI chatbot.",
+  "NEVER use these words/phrases: \"I hope this email finds you\", \"world-class\", \"state-of-the-art\", \"cutting-edge\", \"elevate\", \"unlock\", \"seamless\", \"I am excited\", \"we look forward\", \"kindly\", \"please find attached\", \"as per our records\", \"kindly revert\", emojis, excessive exclamation marks.",
+  "Ground every factual claim in the LIVE WEBSITE DATA provided. Never invent dates, fees, percentages, recruiters, or personal details about the reader."
+].join("\n");
+
+/* ─────────────────────────────────────────
    GROQ RATE LIMIT GUARD + MODEL ROTATION
    Free tier: 30 req/min, 14400 req/day (per model)
    Order: gpt-oss-20b (freshest quota, most stable for plain text)
@@ -93,7 +104,7 @@ async function askGroq(prompt, maxTokens = 500, json = false) {
  */
 async function askAI(prompt, maxTokens = 500, options = {}) {
   const { generateBest } = require("./providerRouter");
-  return generateBest("", prompt, {
+  return generateBest(EMAIL_SYSTEM_PROMPT, prompt, {
     temperature: options.temperature ?? 0.7,
     maxTokens,
     json: options.json === true,

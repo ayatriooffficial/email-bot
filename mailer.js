@@ -156,8 +156,10 @@ function cleanPrivateKey(key) {
 const smtpPort = parseInt(process.env.SMTP_PORT || "587");
 const isSecure = process.env.SMTP_SECURE === "true" || smtpPort === 465;
 
-const transporter = nodemailer.createTransport({
+const rawPrivateKey = cleanPrivateKey(process.env.DKIM_PRIVATE_KEY);
+const hasValidDkim = rawPrivateKey && rawPrivateKey.includes("PRIVATE KEY");
 
+const transportConfig = {
   host  : process.env.SMTP_HOST || "smtp.gmail.com",
   port  : smtpPort,
   secure: isSecure,
@@ -185,20 +187,25 @@ const transporter = nodemailer.createTransport({
   rateDelta     : 2000,
   rateLimit     : 3,
 
-  dkim: {
-    domainName : process.env.DKIM_DOMAIN    || "chartersunion.com",
-    keySelector: process.env.DKIM_SELECTOR  || "mail",
-    privateKey : cleanPrivateKey(process.env.DKIM_PRIVATE_KEY),
-    skipFields : "message-id:date",
-    cacheDir   : false
-  },
-
   disableFileAccess: true,
   disableUrlAccess : true,
 
   logger: process.env.NODE_ENV === "development",
   debug : process.env.NODE_ENV === "development"
-});
+};
+
+// ONLY attach DKIM if a valid private key is provided (prevents Gmail 550 5.7.1 rejection due to bad signatures)
+if (hasValidDkim) {
+  transportConfig.dkim = {
+    domainName : process.env.DKIM_DOMAIN    || "chartersunion.com",
+    keySelector: process.env.DKIM_SELECTOR  || "mail",
+    privateKey : rawPrivateKey,
+    skipFields : "message-id:date",
+    cacheDir   : false
+  };
+}
+
+const transporter = nodemailer.createTransport(transportConfig);
 
 transporter.on("idle",  () => {});
 transporter.on("error", (err) => {
@@ -221,7 +228,7 @@ const BOUNCE_ADDRESS = process.env.BOUNCE_ADDRESS || process.env.GMAIL_USER;
 // Subject always comes from contentAgentEmail.generateSubject()
 // passed as override — no rotation needed
 function getNextSubject(override) {
-  return override || "Admissions — Charters Union of Business";
+  return override || "Admissions — Charters Union";
 }
 
 /* ═══════════════════════════════════════════════════════════
@@ -230,11 +237,11 @@ function getNextSubject(override) {
 ═══════════════════════════════════════════════════════════ */
 
 const PREHEADER_VARIANTS = [
-  "Discover MBA, PGDM & Executive programs with global placements.",
-  "Industry-led education with Harvard faculty & 95% placement rate.",
-  "Join 1500+ recruiters — batch starting September 2026.",
+  "Discover MBA, PGDM & Executive programs with verified corporate placements.",
+  "Industry-led practical education with verified career outcomes.",
+  "Join top recruiters — admissions in progress for upcoming batch.",
   "Limited seats available — apply now for Charters Union programs.",
-  "Global exposure in USA, Dubai, Singapore & more."
+  "Global practical exposure across international business hubs."
 ];
 
 let preheaderIndex = 0;
@@ -345,10 +352,11 @@ async function sendEmail(opts, subjectArg, htmlArg) {
     });
   }
 
+  const unsubscribeTarget = process.env.UNSUBSCRIBE_EMAIL || senderEmail;
   const message = {
     from    : `"${FROM_NAME}" <${senderEmail}>`,
     to      : safeTo,
-    replyTo : senderEmail,
+    replyTo : process.env.REPLY_TO || senderEmail,
 
     ...(inReplyTo  && { inReplyTo }),
     ...(references && { references }),
@@ -358,6 +366,12 @@ async function sendEmail(opts, subjectArg, htmlArg) {
     text     : text || stripHtml(html),
     priority : "normal",
     attachments,
+
+    headers: {
+      "List-Unsubscribe": `<mailto:${unsubscribeTarget}?subject=unsubscribe>`,
+      "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+      "X-Mailer": "ChartersUnion-Mailer/2.0"
+    },
 
     disableFileAccess: false,
     disableUrlAccess : true,
