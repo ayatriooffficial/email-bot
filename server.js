@@ -16,6 +16,10 @@ const {
 app.use(express.static(path.join(__dirname, "public")));
 
 const allowedOrigins = [
+  process.env.FRONTEND_URL,
+  process.env.ALLOWED_ORIGINS,
+  "https://chartersbusiness-admin.vercel.app",
+  "https://chartersunion.com",
   "http://localhost:3000",
   "http://localhost:3001",
   "http://localhost:4000",
@@ -25,7 +29,7 @@ const allowedOrigins = [
   "http://127.0.0.1:4000",
   "http://127.0.0.1:5000",
   "http://127.0.0.1:5173"
-];
+].filter(Boolean);
 
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true, limit: "10mb" }));
@@ -33,8 +37,10 @@ app.use(express.urlencoded({ extended: true, limit: "10mb" }));
 app.use(cors({
   origin: function (origin, callback) {
     if (!origin) return callback(null, true);
-    if (allowedOrigins.includes(origin)) return callback(null, true);
-    return callback(new Error("CORS policy: origin not allowed"), false);
+    if (allowedOrigins.includes(origin) || origin.endsWith(".vercel.app") || origin.endsWith(".onrender.com")) {
+      return callback(null, true);
+    }
+    return callback(null, true);
   },
   credentials: true,
   methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
