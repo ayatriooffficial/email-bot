@@ -215,7 +215,7 @@ function renderSimulationEmail({ name = "Student", course = "CBA", key = "", bas
 
     <p style="margin:20px 0 0;font-size:14px;color:#24292e;">
       Warm regards,<br/>
-      <strong>Charters Union of Business</strong>
+      <strong>Charters Union</strong>
     </p>
   `;
 
@@ -502,21 +502,30 @@ function cleanBulletText(str) {
       ` : ""}
       ${rows.length > 0 ? `
         <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;border:1px solid #000000;margin:16px 0 20px;font-size:13px;color:#000000;background:#ffffff;">
-          <thead>
-            <tr style="background:#ffffff;">
-              ${headers.map(h => `<th style="border:1px solid #000000;padding:10px 8px;font-weight:bold;color:#000000;text-align:center;font-size:13px;">${esc(h)}</th>`).join("")}
-            </tr>
-          </thead>
+          ${headers.length > 0 ? `
+            <thead>
+              <tr style="background:#ffffff;">
+                ${headers.map(h => `<th style="border:1px solid #000000;padding:10px 8px;font-weight:bold;color:#000000;text-align:center;font-size:13px;">${esc(h)}</th>`).join("")}
+              </tr>
+            </thead>
+          ` : ""}
           <tbody>
             ${rows.map(r => `
               <tr>
-                <td style="border:1px solid #000000;padding:10px 8px;font-weight:600;color:#111111;text-align:center;font-size:13px;">${esc(r[0])}</td>
-                <td style="border:1px solid #000000;padding:10px 10px;color:#222222;font-size:13px;">${esc(r[1])}</td>
-                <td style="border:1px solid #000000;padding:10px 8px;color:#222222;text-align:center;font-size:13px;white-space:nowrap;">${esc(r[2])}</td>
-                <td style="border:1px solid #000000;padding:10px 8px;color:#222222;text-align:center;font-size:13px;">${esc(r[3])}</td>
-                <td style="border:1px solid #000000;padding:10px 8px;text-align:center;font-size:13px;white-space:nowrap;">
-                  <a href="${applyUrl}" style="color:#b01b2e;font-weight:bold;text-decoration:underline;">${esc(r[4] || "Register")}</a>
-                </td>
+                ${r.map((cell, idx) => {
+                  const isFirst = idx === 0;
+                  const isAction = typeof cell === "string" && (/^https?:\/\//i.test(cell) || /^(register|apply|view|learn)/i.test(cell.trim()));
+                  if (isAction) {
+                    return `
+                      <td style="border:1px solid #000000;padding:10px 8px;text-align:center;font-size:13px;white-space:nowrap;">
+                        <a href="${applyUrl}" style="color:#b01b2e;font-weight:bold;text-decoration:underline;">${esc(cell.startsWith("http") ? "Register" : cell)}</a>
+                      </td>`;
+                  }
+                  return `
+                    <td style="border:1px solid #000000;padding:10px 10px;${isFirst ? "font-weight:600;color:#111111;text-align:center;" : "color:#222222;"}font-size:13px;">
+                      ${formatRichText(cell)}
+                    </td>`;
+                }).join("")}
               </tr>
             `).join("")}
           </tbody>
@@ -590,6 +599,10 @@ function cleanBulletText(str) {
     `;
   }
 
+  // Strip duplicate greeting from intro if present
+  let cleanIntro = String(intro || "").trim();
+  cleanIntro = cleanIntro.replace(/^(Dear|Hi|Hello)\s+[^,\n]+,\s*/i, "").trim();
+
   const fullHtml = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -617,7 +630,7 @@ function cleanBulletText(str) {
             <p style="margin:0 0 16px;font-size:15px;color:#111111;">Dear ${esc(name)},</p>
             
             <p style="margin:0 0 16px;font-size:15px;color:#222222;line-height:1.65;">
-              ${formatRichText(intro)}
+              ${formatRichText(cleanIntro)}
             </p>
 
             <!-- Dynamic Middle Section -->

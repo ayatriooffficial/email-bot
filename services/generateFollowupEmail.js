@@ -58,7 +58,7 @@ function signature() {
       Regards,<br/>
       <strong>Priya Sharma</strong><br/>
       <span style="color:#666666;">Admissions Counselor</span><br/>
-      <span style="color:#666666;">Charters Union of Business</span><br/>
+      <span style="color:#666666;">Charters Union</span><br/>
       <span style="color:#8B0000;font-size:13px;">+91XXXXXXXXXX &nbsp;|&nbsp; admissions@chartersunion.com</span>
     </p>`;
 }
@@ -80,7 +80,7 @@ async function generateFollowupEmail(context, course, email, baseUrl = BASE_URL,
   const facts     = buildFacts(course);
 
   const prompt = `
-You are Priya Sharma, an admissions counselor at Charters Union of Business.
+You are Priya Sharma, an admissions counselor at Charters Union.
 Write a short formal follow-up email to ${firstName}.
 
 Context about this person: ${context}
@@ -118,7 +118,7 @@ Strict rules:
         ${signature()}
         <img src="${baseUrl}/img/${key}" width="1" height="1" style="display:none;" alt=""/>
       `;
-      return emailLayout(`Follow-up — ${course || "Charters Union of Business"}`, body, key);
+      return emailLayout(`Follow-up — ${course || "Charters Union"}`, body, key);
     }
   } catch (err) {
     console.log("Followup AI error:", err.message, "— using fallback");
@@ -134,8 +134,8 @@ Strict rules:
 
     <p style="margin:16px 0 0;">
       ${isSession2
-        ? `I wanted to follow up once more regarding the ${course || "programs"} at Charters Union of Business. We have very limited seats remaining in the upcoming batch.`
-        : `I am following up on my earlier email regarding our ${course || "programs"} at Charters Union of Business.`
+        ? `I wanted to follow up once more regarding the ${course || "programs"} at Charters Union. We have very limited seats remaining in the upcoming batch.`
+        : `I am following up on my earlier email regarding our ${course || "programs"} at Charters Union.`
       }
     </p>
 
@@ -151,7 +151,7 @@ Strict rules:
     <img src="${baseUrl}/img/${key}" width="1" height="1" style="display:none;" alt=""/>
   `;
 
-  return emailLayout(`Follow-up — ${course || "Charters Union of Business"}`, body, key);
+  return emailLayout(`Follow-up — ${course || "Charters Union"}`, body, key);
 }
 
 module.exports = generateFollowupEmail;

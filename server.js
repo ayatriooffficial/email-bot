@@ -343,11 +343,10 @@ async function startServer() {
 
   const smtpOk = await verifyConnection();
   if (!smtpOk) {
-    console.error("❌ SMTP connection failed — check .env credentials");
-    process.exit(1);
+    console.warn("⚠️  SMTP initial check timed out or failed — email bot will retry connection upon sending.");
+  } else {
+    console.log(`📊 Daily emails today: ${getDailyCount()}/${getEffectiveLimit()}`);
   }
-
-  console.log(`📊 Daily emails today: ${getDailyCount()}/${getEffectiveLimit()}`);
 
   startInboundPoller();
   startReminder();

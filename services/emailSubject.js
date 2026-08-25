@@ -40,8 +40,8 @@ function buildIntroSubject({ viewerLevel = "NO_ACTIVITY", name = "", course = ""
       `A Quick Overview of ${target}`
     ],
     NO_ACTIVITY: [
-      `A Quick Introduction to Charters Union of Business`,
-      `Information from Charters Union of Business`,
+      `A Quick Introduction to Charters Union`,
+      `Information from Charters Union`,
       `A Brief Overview of Our Business Programs`
     ]
   };
@@ -58,19 +58,13 @@ function buildFollowupSubject({ session = 1, viewerLevel = "NO_ACTIVITY", questi
     const questionPools = session <= 1
       ? [
           `Regarding Your Question on ${target}`,
-          `Details for Your Question on ${target}`,
-          `Answering Your Question on ${target}`
+          `Quick Answer on ${target}`,
+          `Information Regarding Your ${target} Query`
         ]
-      : session === 3
-        ? [
-            `Final Follow-Up on Your Question About ${target}`,
-            `Final Details Related to ${target}`,
-            `Important Next Steps for ${target}`
-          ]
       : [
-          `Following Up on Your Question About ${target}`,
-          `Additional Details on ${target}`,
-          `More Information on ${target}`
+          `Follow-Up: Your Question on ${target}`,
+          `Additional Details: ${target}`,
+          `Next Steps on Your ${target} Query`
         ];
 
     return pickBySeed(questionPools, seed);
@@ -79,14 +73,14 @@ function buildFollowupSubject({ session = 1, viewerLevel = "NO_ACTIVITY", questi
   const bySession = {
     1: {
       HOT: [
-        `${target}: Details for Your Review`,
-        `A Quick Follow-Up on ${target}`,
-        `${target}: Points to Consider`
+        `${target}: Quick Program Overview`,
+        `Key Highlights of ${target}`,
+        `${target}: Essential Details`
       ],
       WARM: [
-        `${target}: What to Review Next`,
-        `A Better Look at ${target}`,
-        `${target}: A Short Follow-Up`
+        `An Introduction to ${target}`,
+        `${target}: Overview and Highlights`,
+        `What to Know About ${target}`
       ],
       COLD: [
         `A Short Note on ${target}`,
@@ -94,7 +88,7 @@ function buildFollowupSubject({ session = 1, viewerLevel = "NO_ACTIVITY", questi
         `A Quick Look at ${target}`
       ],
       NO_ACTIVITY: [
-        `A Short Follow-Up from Charters Union of Business`,
+        `A Short Follow-Up from Charters Union`,
         `A Quick Look at Our Programs`,
         `A Brief Note on Our Business Programs`
       ]
@@ -116,7 +110,7 @@ function buildFollowupSubject({ session = 1, viewerLevel = "NO_ACTIVITY", questi
         `${target}: Additional Highlights`
       ],
       NO_ACTIVITY: [
-        `Additional Details from Charters Union of Business`,
+        `Additional Details from Charters Union`,
         `A Closer Look at Program Outcomes`,
         `More Information on Our Programs`
       ]
@@ -138,7 +132,7 @@ function buildFollowupSubject({ session = 1, viewerLevel = "NO_ACTIVITY", questi
         `${target}: Key Details to Review`
       ],
       NO_ACTIVITY: [
-        `Important Final Details from Charters Union of Business`,
+        `Important Final Details from Charters Union`,
         `A Final Note on Our Programs`,
         `Final Information for Your Review`
       ]

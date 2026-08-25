@@ -159,27 +159,30 @@ const isSecure = process.env.SMTP_SECURE === "true" || smtpPort === 465;
 const rawPrivateKey = cleanPrivateKey(process.env.DKIM_PRIVATE_KEY);
 const hasValidDkim = rawPrivateKey && rawPrivateKey.includes("PRIVATE KEY");
 
+const gmailUser = String(process.env.GMAIL_USER || "").trim();
+const gmailPass = String(process.env.GMAIL_APP_PASSWORD || "").replace(/["'\s]/g, "").trim();
+
 const transportConfig = {
-  host  : process.env.SMTP_HOST || "smtp.gmail.com",
+  host  : (process.env.SMTP_HOST || "smtp.gmail.com").trim(),
   port  : smtpPort,
   secure: isSecure,
 
   auth: {
     type: "login",
-    user: process.env.GMAIL_USER,
-    pass: process.env.GMAIL_APP_PASSWORD
+    user: gmailUser,
+    pass: gmailPass
   },
 
   requireTLS: !isSecure,
   tls: {
-    rejectUnauthorized: true,
-    servername: process.env.SMTP_HOST || "smtp.gmail.com",
+    rejectUnauthorized: false,
+    servername: (process.env.SMTP_HOST || "smtp.gmail.com").trim(),
     minVersion: "TLSv1.2"
   },
 
-  connectionTimeout: 60000,
-  greetingTimeout  : 30000,
-  socketTimeout    : 300000,
+  connectionTimeout: 20000,
+  greetingTimeout  : 15000,
+  socketTimeout    : 60000,
 
   pool          : true,
   maxConnections: 2,

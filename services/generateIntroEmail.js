@@ -25,7 +25,7 @@ function signature() {
       Regards,<br/>
       <strong>Priya Sharma</strong><br/>
       <span style="color:#666666;">Admissions Counselor</span><br/>
-      <span style="color:#666666;">Charters Union of Business</span><br/>
+      <span style="color:#666666;">Charters Union</span><br/>
       <span style="color:#8B0000;font-size:13px;">+91XXXXXXXXXX &nbsp;|&nbsp; admissions@chartersunion.com</span>
     </p>
     <p style="margin:12px 0 0;font-size:12px;color:#999999;font-style:italic;">
@@ -58,7 +58,7 @@ Global presence: ${safeJoin(institute?.global_presence?.slice(0, 4))}
   `.trim();
 
   const prompt = `
-You are Priya Sharma, an admissions counselor at Charters Union of Business.
+You are Priya Sharma, an admissions counselor at Charters Union.
 Write a short, formal introductory email to ${firstName}.
 
 Tone: ${toneGuide}
@@ -94,7 +94,7 @@ Strict rules:
         <img src="${baseUrl}/img/${key}" width="1" height="1" style="display:none;" alt=""/>
         <p style="display:none;">DZEEPDDPMRV</p>
       `;
-      return emailLayout("Admissions enquiry — Charters Union of Business", body, key);
+      return emailLayout("Admissions enquiry — Charters Union", body, key);
     }
   } catch (err) {
     console.log("Intro AI error:", err.message, "— using fallback");
@@ -106,7 +106,7 @@ Strict rules:
     <p>Dear ${firstName},</p>
 
     <p style="margin:16px 0 0;">
-      I am reaching out from the Admissions Office at Charters Union of Business. We currently offer
+      I am reaching out from the Admissions Office at Charters Union. We currently offer
       ${programNames} — programs designed for professionals looking to advance their careers with
       global exposure and industry-led education.
     </p>
@@ -125,7 +125,7 @@ Strict rules:
     <p style="display:none;">DZEEPDDPMRV</p>
   `;
 
-  return emailLayout("Admissions enquiry — Charters Union of Business", body, key);
+  return emailLayout("Admissions enquiry — Charters Union", body, key);
 }
 
 module.exports = generateIntroEmail;
