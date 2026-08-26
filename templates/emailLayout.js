@@ -33,23 +33,29 @@ const BOLD_KEYWORDS = [
   "Charters Union of Business", "Charters Union", "CBA™", "DGM™", "TBM™", "CBA", "DGM", "TBM",
   "Certified Business Accountant", "Digital Growth & Marketing", "Technology & Business Management",
   "AI Career Engine", "experiential learning", "hands-on simulations", "real-world simulations",
-  "100% In-Class Paid Internships", "in-class paid internships", "SAP S/4HANA", "TallyPrime",
-  "GST", "TDS", "GA4", "Meta", "Google Ads", "ROAS", "KPMG", "PwC", "EY", "Deloitte",
-  "Saudi Aramco", "₹5,555", "₹16,000", "No-Cost EMI", "scholarship", "Scholarship",
-  "97.7%", "92%", "98%", "95%", "placement rate", "Placement Rate", "26.5 LPA", "24.5 LPA",
-  "38.5 LPA", "CTC", "salary jump", "Salary Jump"
+  "100% In-Class Paid Internships", "in-class paid internships", "in-class paid internship",
+  "SAP S/4HANA", "TallyPrime", "GST", "TDS", "GA4", "Meta", "Google Ads", "ROAS",
+  "KPMG", "PwC", "EY", "Deloitte", "Saudi Aramco", "₹5,555", "₹16,000",
+  "No-Cost EMI", "scholarship", "Scholarship", "success fee", "Success Fee",
+  "97.7%", "92%", "98%", "95%", "placement rate", "Placement Rate",
+  "26.5 LPA", "24.5 LPA", "38.5 LPA", "CTC", "salary jump", "Salary Jump",
+  "7 countries", "7 Countries", "3.05x", "3.05X", "KVS"
 ];
 
 function boldKeywords(text) {
   if (!text) return text;
   let out = String(text);
-  for (const kw of BOLD_KEYWORDS) {
+  // Longest-first so "100% In-Class Paid Internships" wins over the shorter
+  // "in-class paid internships" and both don't get half-bolded.
+  const sorted = [...BOLD_KEYWORDS].sort((a, b) => b.length - a.length);
+  for (const kw of sorted) {
     const needsWordBoundary = kw.replace(/[^a-zA-Z0-9]/g, "").length <= 4;
     const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const pattern = needsWordBoundary ? `(?<![\\w*])${escaped}(?![\\w])` : escaped;
-    const re = new RegExp(`(?<!\\*)\\*?${pattern}\\*?(?!\\*)`, "gi");
+    // Don't match inside/adjacent to an existing **bold** or *bold* span.
+    const pattern = needsWordBoundary ? `(?<![\\w*])${escaped}(?![\\w*])` : escaped;
+    const re = new RegExp(`(?<![\\w*])${pattern}(?![\\w*])`, "gi");
     out = out.replace(re, (m) => {
-      const clean = m.replace(/\*/g, "").trim();
+      const clean = m.trim();
       if (!clean) return m;
       return `**${clean}**`;
     });
@@ -83,8 +89,8 @@ function baseWrapper(title, bannerImg, innerHtml, key = "", baseUrl = BASE_URL) 
 
   const bannerHtml = `
   <tr>
-    <td style="background:#ffffff;border-bottom:2px solid #b01b2e;padding:20px 24px 16px;text-align:center;">
-      <img src="cid:charters_logo" alt="Charters Union" style="display:inline-block;max-width:320px;width:100%;height:auto;border:0;">
+    <td style="padding:0;line-height:0;border-bottom:2px solid #b01b2e;">
+      <img src="cid:charters_hero" alt="Charters Union" style="display:block;width:100%;max-width:600px;height:auto;border:0;">
     </td>
   </tr>`;
 
@@ -616,10 +622,10 @@ function cleanBulletText(str) {
     <td align="center">
       <table width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#ffffff;border-radius:6px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.06);border:1px solid #e5e5e5;">
         
-        <!-- Official Logo Header Image with Clean Red Divider -->
+        <!-- Hero Banner Header Image (random from shared poster set) with Red Divider -->
         <tr>
-          <td style="background:#ffffff;border-bottom:2px solid #b01b2e;padding:20px 24px 16px;text-align:center;">
-            <img src="cid:charters_logo" alt="Charters Union" style="display:inline-block;max-width:320px;width:100%;height:auto;border:0;" />
+          <td style="padding:0;line-height:0;border-bottom:2px solid #b01b2e;">
+            <img src="cid:charters_hero" alt="Charters Union" style="display:block;width:100%;max-width:600px;height:auto;border:0;" />
           </td>
         </tr>
 

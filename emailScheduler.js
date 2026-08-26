@@ -211,6 +211,14 @@ async function sendBulk() {
             } catch (_) {}
           }
 
+          // NO FALLBACK: if no approved/published campaign exists for this
+          // course+day+slot, skip the lead entirely instead of sending
+          // hardcoded fallback content.
+          if (!dbCampaign) {
+            console.log(`⏭️ ${lead.email}: no approved email for ${lead.course || "CBA"} day${day} slot${slot} — skipping (no fallback)`);
+            continue;
+          }
+
           const emailData = renderDynamicEmail({
             name: lead.name || "there",
             course: lead.course || "CBA",

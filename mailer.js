@@ -345,15 +345,20 @@ async function sendEmail(opts, subjectArg, htmlArg) {
   const preheader    = getNextPreheader();
   const finalHtml    = injectPreheader(html, preheader);
 
-  const logoPath = path.join(__dirname, "public", "unnamed.png");
   const attachments = [];
-  if (fs.existsSync(logoPath)) {
-    attachments.push({
-      filename: "charters_logo.png",
-      content: fs.readFileSync(logoPath),
-      cid: "charters_logo"
-    });
-  }
+
+  // Hero banner — random image from the shared poster set (same as WhatsApp).
+  try {
+    const { pickPoster } = require("./services/posterPicker");
+    const heroPath = pickPoster();
+    if (heroPath && fs.existsSync(heroPath)) {
+      attachments.push({
+        filename: "charters_hero.jpg",
+        content: fs.readFileSync(heroPath),
+        cid: "charters_hero"
+      });
+    }
+  } catch (_) {}
 
   const unsubscribeTarget = process.env.UNSUBSCRIBE_EMAIL || senderEmail;
   const message = {

@@ -189,8 +189,9 @@ function buildWebsiteContext(data, courseCode = "") {
   }
 
   // REAL FACULTY (from the website's faculty.ts) — real names/credentials.
-  const facultyData = Array.isArray(data.faculty) ? data.faculty : (data.faculty?.faculty_overview ? null : null);
-  const facultyList = Array.isArray(data.faculty) ? data.faculty : (data.faculty?.facultyMembers || []);
+  const facultyList = Array.isArray(data.faculty)
+    ? data.faculty
+    : (data.faculty?.facultyMembers || data.facultyMembers || []);
   if (facultyList.length) {
     const f = facultyList.slice(0, 5).map((x) => `- ${x.name || ""}${x.title ? ` — ${x.title}` : ""}${x.company ? ` (${x.company})` : ""}${x.subtitle ? `, ${x.subtitle}` : ""}`).join("\n");
     sections.push(`REAL FACULTY (from chartersunion.com — use ONLY these real faculty names/credentials):\n${f}`);
