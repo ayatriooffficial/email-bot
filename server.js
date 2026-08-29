@@ -197,6 +197,37 @@ app.get("/sandbox/status", (req, res) => {
   res.json({ success: true, sandbox: getSandboxStatus() });
 });
 
+/* ─── BULK TEST RUNNER ─── */
+const { runBulkEmailTest, isBulkRunning } = require("./services/bulkTestRunner");
+
+app.get("/bulk/run", async (req, res) => {
+  try {
+    const course = req.query.course || "";
+    const delaySec = Number(req.query.delay || process.env.BULK_EMAIL_DELAY_SEC || 45);
+    const max = Number(req.query.max || process.env.BULK_EMAIL_MAX_PER_RUN || 30);
+    const once = req.query.once === "true";
+
+    if (isBulkRunning()) {
+      return res.status(429).json({ success: false, message: "Bulk email test is already running." });
+    }
+
+    res.json({
+      success: true,
+      message: `Bulk email test started (course=${course || "ALL"}, delay=${delaySec}s, max=${max}${once ? ", once" : ""}). Check terminal for progress.`,
+    });
+
+    runBulkEmailTest({ course, delaySec, max, once }).catch((err) =>
+      console.error("Bulk email run error:", err.message)
+    );
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get("/bulk/status", (req, res) => {
+  res.json({ success: true, running: isBulkRunning() });
+});
+
 /* ─── UNSUBSCRIBE ─── */
 app.get("/unsubscribe/:key", async (req, res) => {
   const key   = sanitizeParam(req.params.key);

@@ -8,6 +8,7 @@
     "dev": "nodemon -e js server.js",
     "haraka": "haraka -c ./haraka-config",
     "sandbox": "node test/runSandboxEmail.js",
+    "bulk:email": "node test/runBulkEmailTest.js",
     "test:layouts": "node test/testEmailLayouts.js"
   },
   "dependencies": {

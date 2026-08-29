@@ -89,6 +89,10 @@ async function sendBulk() {
     // In Sandbox mode, scheduled live runs are safely paused.
     return;
   }
+  if (process.env.TEST_PHASE === "true") {
+    // In TEST_PHASE, the production drip is paused — bulk test sends run manually.
+    return;
+  }
   isSendingReminders = true;
   resetDailyCounters();
 
@@ -185,29 +189,25 @@ async function sendBulk() {
           const { getDb, isEnabled } = require("./services/db");
           const key = String(lead.email || "").toLowerCase().replace(/[@.]/g, "_");
 
+          // Build the slotKey the content-agent used (email_1 / email_3 /
+          // email_5, or email_1_dgm ...). The MongoDB emailcampaigns docs do
+          // NOT store day/slot, so this is the reliable key to find the full
+          // rich campaign doc (same format the admin preview renders).
+          // ONLY the exact slotKey counts as approved content for this slot —
+          // never substitute another slot's campaign.
+          const slotNum = (day - 1) * 2 + slot; // 1..6
+          const courseCode = String(lead.course || "CBA").toUpperCase();
+          const courseSuffix = courseCode === "DGM" ? "_dgm" : "";
+          const slotKey = `email_${slotNum}${courseSuffix}`;
+
           let dbCampaign = null;
           if (isEnabled()) {
             try {
               const db = getDb();
-              const courseRegex = new RegExp(lead.course || "CBA", "i");
               dbCampaign = await db.collection("emailcampaigns").findOne({
-                day,
-                slot,
-                $or: [
-                  { course: lead.course },
-                  { targetCourse: lead.course },
-                  { tag: courseRegex },
-                  { course: courseRegex }
-                ],
+                slotKey,
                 status: { $in: ["approved", "published"] }
               });
-              if (!dbCampaign) {
-                dbCampaign = await db.collection("emailcampaigns").findOne({
-                  day,
-                  slot,
-                  status: { $in: ["approved", "published"] }
-                });
-              }
             } catch (_) {}
           }
 

@@ -322,6 +322,83 @@ async function updateEmailEngagement(key, updates = {}) {
   }
 }
 
+/* ─── TEST LEADS TAB (universal bulk-test recipients for email + WhatsApp) ─── */
+const TEST_LEADS_HEADERS = [
+  "Name", "Email", "Phone", "Course", "Channel",
+  "Status", "WA Sent", "Email Sent", "Last Sent At", "Last Result",
+];
+const TEST_LEADS_COL = {
+  NAME: 0, EMAIL: 1, PHONE: 2, COURSE: 3, CHANNEL: 4,
+  STATUS: 5, WA_SENT: 6, EMAIL_SENT: 7, LAST_SENT_AT: 8, LAST_RESULT: 9,
+};
+
+async function loadTestLeadsTab() {
+  await doc.loadInfo();
+  let sheet = doc.sheetsByTitle["Test Leads"];
+  if (!sheet) {
+    sheet = await doc.addSheet({
+      title: "Test Leads",
+      headerValues: TEST_LEADS_HEADERS,
+    });
+    console.log("📋 Created 'Test Leads' tab");
+  }
+  return sheet;
+}
+
+/**
+ * Reads test-lead rows for a channel (EMAIL | WHATSAPP | BOTH). Rows with
+ * Status "done" (all messages sent) are skipped so runs resume cleanly.
+ */
+async function getTestLeads({ channel = "", course = "" } = {}) {
+  const sheet = await loadTestLeadsTab();
+  const rows = await sheet.getRows();
+  const want = String(channel || "").toUpperCase().trim();
+  const courseFilter = String(course || "").toUpperCase().trim();
+
+  return rows
+    .map((row) => {
+      const raw = row._rawData || [];
+      return {
+        row,
+        name: String(raw[TEST_LEADS_COL.NAME] || "").trim(),
+        email: String(raw[TEST_LEADS_COL.EMAIL] || "").toLowerCase().trim(),
+        phone: String(raw[TEST_LEADS_COL.PHONE] || "").trim(),
+        course: String(raw[TEST_LEADS_COL.COURSE] || "").toUpperCase().trim(),
+        channel: String(raw[TEST_LEADS_COL.CHANNEL] || "").toUpperCase().trim(),
+        status: String(raw[TEST_LEADS_COL.STATUS] || "").toLowerCase().trim(),
+        waSent: String(raw[TEST_LEADS_COL.WA_SENT] || "").trim(),
+        emailSent: String(raw[TEST_LEADS_COL.EMAIL_SENT] || "").trim(),
+        lastSentAt: String(raw[TEST_LEADS_COL.LAST_SENT_AT] || "").trim(),
+        lastResult: String(raw[TEST_LEADS_COL.LAST_RESULT] || "").trim(),
+      };
+    })
+    .filter((l) => {
+      if (!l.email && !l.phone) return false;
+      if (l.status === "done") return false;
+      if (want && l.channel !== want && l.channel !== "BOTH") return false;
+      if (courseFilter && l.course !== courseFilter && l.course !== "ALL") return false;
+      return true;
+    });
+}
+
+/**
+ * Writes progress back to a Test Leads row after a send attempt.
+ */
+async function updateTestLeadStatus(lead, updates) {
+  try {
+    if (!lead?.row) return;
+    const raw = lead.row._rawData;
+    if (updates.status !== undefined) raw[TEST_LEADS_COL.STATUS] = updates.status;
+    if (updates.waSent !== undefined) raw[TEST_LEADS_COL.WA_SENT] = String(updates.waSent);
+    if (updates.emailSent !== undefined) raw[TEST_LEADS_COL.EMAIL_SENT] = String(updates.emailSent);
+    if (updates.lastSentAt !== undefined) raw[TEST_LEADS_COL.LAST_SENT_AT] = String(updates.lastSentAt);
+    if (updates.lastResult !== undefined) raw[TEST_LEADS_COL.LAST_RESULT] = String(updates.lastResult);
+    await lead.row.save();
+  } catch (err) {
+    console.log("updateTestLeadStatus error:", err.message);
+  }
+}
+
 /* ─── EMAIL MESSAGES TAB (content from content-agent approvals) ─── */
 const EMAIL_MSG_CACHE_TTL = 2 * 60 * 1000;
 let emailMsgCache = { at: 0, rows: null };
@@ -506,4 +583,9 @@ module.exports = {
   invalidateEmailMsgCache,
   getCourseEmailLeads,
   updateEmailLeadProgress,
+  loadTestLeadsTab,
+  getTestLeads,
+  updateTestLeadStatus,
+  TEST_LEADS_HEADERS,
+  TEST_LEADS_COL,
 };

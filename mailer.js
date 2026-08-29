@@ -348,6 +348,9 @@ async function sendEmail(opts, subjectArg, htmlArg) {
   const attachments = [];
 
   // Hero banner — random image from the shared poster set (same as WhatsApp).
+  // disposition: "inline" is REQUIRED — without it nodemailer defaults to
+  // "attachment", so Gmail shows the hero as a "download image" chip instead
+  // of rendering it inline at the top of the email.
   try {
     const { pickPoster } = require("./services/posterPicker");
     const heroPath = pickPoster();
@@ -355,7 +358,8 @@ async function sendEmail(opts, subjectArg, htmlArg) {
       attachments.push({
         filename: "charters_hero.jpg",
         content: fs.readFileSync(heroPath),
-        cid: "charters_hero"
+        cid: "charters_hero",
+        disposition: "inline",
       });
     }
   } catch (_) {}
