@@ -150,6 +150,23 @@ app.get("/a/:key", rateLimit(10), async (req, res) => {
   res.redirect(getRedirectTarget(req, "/apply"));
 });
 
+/* ─── WA CLICK TRACKER (for local whatsapp-bot-master) ─── */
+app.get("/wa/c", rateLimit(30), async (req, res) => {
+  const phone = String(req.query.phone || "").replace(/\D/g, "").slice(0, 15);
+  const to = String(req.query.to || "").slice(0, 800);
+  let dest = "https://chartersunion.com";
+  if (to && /^https?:\/\/(?:www\.)?chartersunion\.com(\/|$)/i.test(to)) dest = to;
+  const ua = String(req.headers["user-agent"] || "").toLowerCase();
+  const isPreview = ua.includes("whatsapp") || ua.includes("facebookexternalhit");
+  if (!isPreview && phone) {
+    try {
+      const sheetSvc = require("./services/sheetServices");
+      sheetSvc.markWaClicked(phone, dest).catch(() => {});
+    } catch (_) {}
+  }
+  return res.redirect(dest);
+});
+
 /* ─── STATUS ─── */
 app.get("/status", async (req, res) => {
   const token= req.query.token || req.headers["x-status-token"]
@@ -371,6 +388,13 @@ async function startServer() {
   runtimeStarted = true;
 
   await connectDB();
+
+  try {
+    const { loadTestLeadsTab } = require("./services/sheetServices");
+    await loadTestLeadsTab();
+  } catch (e) {
+    console.log("Test Leads migrate note:", e.message);
+  }
 
   const smtpOk = await verifyConnection();
   if (!smtpOk) {

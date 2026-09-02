@@ -451,9 +451,14 @@ function renderCampaignEmail(campaign, { name = "Student", course = "CBA", key =
   const closingNotice = campaign.closingNotice || "";
   const format = campaign.format || "simulation";
 
-  // DIRECT chartersunion.com links (program-specific) — NOT localhost trackers.
-  const ctaHref = campaign.ctaUrl || getPageUrl(course || campaign.course, "page");
-  const brochureHref = campaign.brochureUrl || getPageUrl(course || campaign.course, "brochure");
+  // Tracked links: CTA + brochure go through /a/:key and /w/:key so clicks are
+  // logged (Email Seen = yes in the sheet), then 302 to the real program URL.
+  // Only when no per-recipient key exists (auto-reply path) do we link DIRECT.
+  const ctaDest = campaign.ctaUrl || getPageUrl(course || campaign.course, "page");
+  const brochureDest = campaign.brochureUrl || getPageUrl(course || campaign.course, "brochure");
+  const tracked = (path, dest) => (key ? `${String(baseUrl || BASE_URL).replace(/\/+$/, "")}/${path}/${key}?to=${encodeURIComponent(dest)}` : dest);
+  const ctaHref = tracked("a", ctaDest);
+  const brochureHref = tracked("w", brochureDest);
   const placementHref = getPageUrl(course || campaign.course, "placement"); // https://chartersunion.com/careers
 
   let middleHtml = "";

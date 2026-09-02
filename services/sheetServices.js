@@ -317,6 +317,26 @@ async function updateEmailEngagement(key, updates = {}) {
         console.log(`Course tab ${tab} email seen update error:`, tabErr.message);
       }
     }
+
+    // 3. Update Test Leads EMAIL_SEEN column
+    try {
+      const tSheet = doc.sheetsByTitle["Test Leads"];
+      if (tSheet && (updates.opened || updates.clicked)) {
+        const tRows = await tSheet.getRows();
+        for (const r of tRows) {
+          const rawEmail = String(r._rawData?.[TEST_LEADS_COL.EMAIL] || "").toLowerCase().trim();
+          const rKey = rawEmail.replace(/[@.]/g, "_");
+          if (rKey === cleanKey || rawEmail === cleanKey) {
+            r._rawData[TEST_LEADS_COL.EMAIL_SEEN] = "yes";
+            await r.save();
+            console.log(`📊 [Test Leads] Email Seen updated to 'yes' for ${rawEmail}`);
+            break;
+          }
+        }
+      }
+    } catch (e) {
+      console.log("Test Leads email seen note:", e.message);
+    }
   } catch (err) {
     console.log("updateEmailEngagement error:", err.message);
   }
@@ -326,10 +346,12 @@ async function updateEmailEngagement(key, updates = {}) {
 const TEST_LEADS_HEADERS = [
   "Name", "Email", "Phone", "Course", "Channel",
   "Status", "WA Sent", "Email Sent", "Last Sent At", "Last Result",
+  "WA Seen", "WA Clicked", "Email Seen",
 ];
 const TEST_LEADS_COL = {
   NAME: 0, EMAIL: 1, PHONE: 2, COURSE: 3, CHANNEL: 4,
   STATUS: 5, WA_SENT: 6, EMAIL_SENT: 7, LAST_SENT_AT: 8, LAST_RESULT: 9,
+  WA_SEEN: 10, WA_CLICKED: 11, EMAIL_SEEN: 12,
 };
 
 async function loadTestLeadsTab() {
@@ -341,7 +363,27 @@ async function loadTestLeadsTab() {
       headerValues: TEST_LEADS_HEADERS,
     });
     console.log("📋 Created 'Test Leads' tab");
+    return sheet;
   }
+  try {
+    await sheet.loadHeaderRow();
+    const headersRaw = sheet.headerValues || [];
+    const headers = headersRaw.filter((h) => String(h || "").trim() !== "");
+    if (headers.length < TEST_LEADS_HEADERS.length) {
+      const missing = TEST_LEADS_HEADERS.slice(headers.length);
+      if (headers.length > 0) {
+        await sheet.loadCells(`A1:${String.fromCharCode(64 + TEST_LEADS_HEADERS.length)}1`);
+        for (let i = headers.length; i < TEST_LEADS_HEADERS.length; i++) {
+          sheet.getCell(0, i).value = TEST_LEADS_HEADERS[i];
+        }
+        await sheet.saveUpdatedCells();
+        console.log(`   ↳ Test Leads: added ${missing.join(", ")} columns`);
+      } else {
+        await sheet.setHeaderRow(TEST_LEADS_HEADERS);
+        console.log(`   ↳ Test Leads: added ${missing.join(", ")} columns`);
+      }
+    }
+  } catch (_) {}
   return sheet;
 }
 
@@ -370,6 +412,9 @@ async function getTestLeads({ channel = "", course = "" } = {}) {
         emailSent: String(raw[TEST_LEADS_COL.EMAIL_SENT] || "").trim(),
         lastSentAt: String(raw[TEST_LEADS_COL.LAST_SENT_AT] || "").trim(),
         lastResult: String(raw[TEST_LEADS_COL.LAST_RESULT] || "").trim(),
+        waSeen: String(raw[TEST_LEADS_COL.WA_SEEN] || "").trim(),
+        waClicked: String(raw[TEST_LEADS_COL.WA_CLICKED] || "").trim(),
+        emailSeen: String(raw[TEST_LEADS_COL.EMAIL_SEEN] || "").trim(),
       };
     })
     .filter((l) => {
@@ -393,6 +438,9 @@ async function updateTestLeadStatus(lead, updates) {
     if (updates.emailSent !== undefined) raw[TEST_LEADS_COL.EMAIL_SENT] = String(updates.emailSent);
     if (updates.lastSentAt !== undefined) raw[TEST_LEADS_COL.LAST_SENT_AT] = String(updates.lastSentAt);
     if (updates.lastResult !== undefined) raw[TEST_LEADS_COL.LAST_RESULT] = String(updates.lastResult);
+    if (updates.waSeen !== undefined) raw[TEST_LEADS_COL.WA_SEEN] = String(updates.waSeen);
+    if (updates.waClicked !== undefined) raw[TEST_LEADS_COL.WA_CLICKED] = String(updates.waClicked);
+    if (updates.emailSeen !== undefined) raw[TEST_LEADS_COL.EMAIL_SEEN] = String(updates.emailSeen);
     await lead.row.save();
   } catch (err) {
     console.log("updateTestLeadStatus error:", err.message);
@@ -499,7 +547,7 @@ function invalidateEmailMsgCache() {
 const COURSE_COL = {
   ID: 0, NAME: 1, EMAIL: 2, PHONE: 3, COURSE: 4, STAGE: 5, DAY: 6, SLOT: 7,
   STATUS: 8, MSG_SENT: 9, LAST_SENT_AT: 10, ADDED_BY: 11, SENT_TODAY: 12, EMAIL_SENT: 13,
-  WA_SEEN: 14, EMAIL_SEEN: 15,
+  WA_SEEN: 14, EMAIL_SEEN: 15, WA_CLICKED: 16,
 };
 
 function isDividerRow(row) {
@@ -564,12 +612,58 @@ async function updateEmailLeadProgress(lead, updates) {
     if (updates.emailSent !== undefined) raw[COURSE_COL.EMAIL_SENT] = String(updates.emailSent);
     if (updates.waSeen !== undefined) raw[COURSE_COL.WA_SEEN] = String(updates.waSeen);
     if (updates.emailSeen !== undefined) raw[COURSE_COL.EMAIL_SEEN] = String(updates.emailSeen);
+    if (updates.waClicked !== undefined) raw[COURSE_COL.WA_CLICKED] = String(updates.waClicked);
     if (updates.sentToday !== undefined) raw[COURSE_COL.SENT_TODAY] = String(updates.sentToday);
     if (updates.lastSentAt !== undefined) raw[COURSE_COL.LAST_SENT_AT] = String(updates.lastSentAt);
     await lead.row.save();
   } catch (err) {
     console.log("updateEmailLeadProgress error:", err.message);
   }
+}
+
+function cleanPhone(raw) {
+  return String(raw || "").replace(/\D/g, "");
+}
+
+async function markWaClicked(phoneDigits, destUrl) {
+  const target = String(phoneDigits || "").replace(/\D/g, "");
+  if (!target) return;
+  await doc.loadInfo();
+  let foundInCourse = false;
+  for (const tab of ["CBA", "DGM", "TBM"]) {
+    const sheet = doc.sheetsByTitle[tab];
+    if (!sheet) continue;
+    const rows = await sheet.getRows();
+    for (const row of rows) {
+      const rowPhone = String(row._rawData?.[COURSE_COL.PHONE] || "").replace(/\D/g, "");
+      if (rowPhone && (rowPhone === target || rowPhone.endsWith(target.slice(-10)) || target.endsWith(rowPhone.slice(-10)))) {
+        row._rawData[COURSE_COL.WA_CLICKED] = "yes";
+        await row.save();
+        console.log(`   🖱️  [${tab}] WA Clicked marked for ${rowPhone} → ${destUrl}`);
+        foundInCourse = true;
+        break;
+      }
+    }
+    if (foundInCourse) break;
+  }
+  try {
+    const tSheet = doc.sheetsByTitle["Test Leads"];
+    if (tSheet) {
+      const tRows = await tSheet.getRows();
+      for (const r of tRows) {
+        const tPhone = String(r._rawData?.[TEST_LEADS_COL.PHONE] || "").replace(/\D/g, "");
+        if (tPhone && (tPhone === target || tPhone.endsWith(target.slice(-10)) || target.endsWith(tPhone.slice(-10)))) {
+          r._rawData[TEST_LEADS_COL.WA_CLICKED] = "yes";
+          await r.save();
+          console.log(`   🖱️  [Test Leads] WA Clicked marked for ${tPhone}`);
+          break;
+        }
+      }
+    }
+  } catch (e) {
+    console.log("Test Leads WA Clicked note:", e.message);
+  }
+  if (!foundInCourse) console.log(`   ⚠️  markWaClicked: phone ${target} not found in any course tab`);
 }
 
 module.exports = {
@@ -583,6 +677,9 @@ module.exports = {
   invalidateEmailMsgCache,
   getCourseEmailLeads,
   updateEmailLeadProgress,
+  markWaClicked,
+  cleanPhone,
+  COURSE_COL,
   loadTestLeadsTab,
   getTestLeads,
   updateTestLeadStatus,
