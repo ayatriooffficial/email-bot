@@ -22,6 +22,12 @@ const CONFIG = {
   maxMessagesPerDay: Number(process.env.EMAIL_MAX_PER_DAY || 2), // 2 emails/day per lead
   totalSessions: Number(process.env.EMAIL_TOTAL_SESSIONS || 6), // 3 days x 2 slots
   globalDailyCap: Number(process.env.EMAIL_MAX_DAILY || 150),
+  // Per-slot limit: guarantees 50% budget for Slot 1 and 50% for Slot 2
+  // so Slot 1 morning run cannot exhaust the entire daily limit.
+  slotCap: Number(
+    process.env.EMAIL_MAX_PER_SLOT ||
+      Math.floor(Number(process.env.EMAIL_MAX_DAILY || 150) / 2)
+  ),
   minDelayMs: Number(process.env.EMAIL_SEND_INTERVAL_MS || 45000),
   jitterMs: Number(process.env.EMAIL_SEND_INTERVAL_JITTER_MS || 20000),
 };
@@ -68,6 +74,7 @@ function stageLabel(num) {
 
 let globalSentToday = 0;
 let lastGlobalResetDay = "";
+const slotSentToday = { 1: 0, 2: 0 };
 const sentTodayByEmail = new Map();
 let sentTodayDay = "";
 
@@ -75,6 +82,8 @@ function resetDailyCounters() {
   const today = new Date().toDateString();
   if (today !== lastGlobalResetDay) {
     globalSentToday = 0;
+    slotSentToday[1] = 0;
+    slotSentToday[2] = 0;
     lastGlobalResetDay = today;
   }
   if (today !== sentTodayDay) {
@@ -120,6 +129,22 @@ async function sendBulk() {
         console.log(`  🧪 SANDBOX ${tab}: ${leads.length} matching lead(s) for ${sandboxEmail}`);
       }
 
+      // Prioritize in-flight leads:
+      // 1) Leads needing Slot 2 who already got Slot 1 today (complete their day)
+      // 2) Leads already on Day 2 or Day 3 (finish in-flight journey)
+      // 3) Brand new leads (Day 1 Slot 1)
+      leads.sort((a, b) => {
+        const sentA = Number(a.emailSent || 0);
+        const sentB = Number(b.emailSent || 0);
+        const slotA = (sentA % 2) + 1;
+        const slotB = (sentB % 2) + 1;
+
+        if (slotA === 2 && slotB !== 2) return -1;
+        if (slotB === 2 && slotA !== 2) return 1;
+
+        return sentB - sentA;
+      });
+
       for (const lead of leads) {
         if (globalSentToday >= CONFIG.globalDailyCap) {
           console.log(`⏹️  Global email cap (${CONFIG.globalDailyCap}) reached — stopping.`);
@@ -144,6 +169,12 @@ async function sendBulk() {
         const day = Math.floor(emailSent / 2) + 1;
         const slot = (emailSent % 2) + 1;
         const stage = stageLabel(day);
+
+        // Per-slot cap guard: prevent morning slot from consuming evening slot budget
+        if ((slotSentToday[slot] || 0) >= CONFIG.slotCap) {
+          console.log(`   ⏳ Email Slot ${slot} cap (${CONFIG.slotCap}) reached for today — holding remaining leads for next window.`);
+          continue;
+        }
 
         // Resolve template from Email Messages tab
         let template = null;
@@ -256,7 +287,8 @@ async function sendBulk() {
 
             sentTodayByEmail.set(lead.email, leadSentToday + 1);
             globalSentToday += 1;
-            console.log(`  ✅ Email day${day} slot${slot} → ${lead.email} | ${newCount}/${CONFIG.totalSessions}`);
+            slotSentToday[slot] = (slotSentToday[slot] || 0) + 1;
+            console.log(`  ✅ Email day${day} slot${slot} → ${lead.email} | ${newCount}/${CONFIG.totalSessions} | Slot ${slot}: ${slotSentToday[slot]}/${CONFIG.slotCap} | Total: ${globalSentToday}/${CONFIG.globalDailyCap} today`);
 
             // Human-like delay
             const wait = randomDelay();
